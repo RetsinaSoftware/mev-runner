@@ -24,6 +24,10 @@ when the release was made. Later validator releases are not covered.
 The runner and the validator need the same control protocol major. A session
 runs at the lower of the two minors.
 
+[`rino-agave` `v4.5.2`](https://github.com/RetsinaSoftware/rino-agave/tree/v4.5.2)
+was released after this runner. It has control protocol `1.6` and names this
+runner as compatible.
+
 ## Contents
 
 - The crates `mev-runner` and `mev-api`, their source unchanged from
@@ -46,6 +50,19 @@ The runner is released as source only. No `mev-runner` binary is published.
 
 ## Module
 
-The source of this release includes no module and no binary. A module file is
-attached to this release only if one was approved for it, and the release page
-then lists it with its checksums. See [README.md](README.md#module).
+The source of this release includes no module and no binary. The tag
+`v1.0.0` and the source archives that GitHub makes from it are unchanged.
+
+Added to the release page after the tag, as its only assets, are the
+first-install archive
+`mev-runner-v1.0.0-with-module-v1.0.0-x86_64-linux-gnu.tar.gz` and its
+`.sha256`. The archive holds this source, unchanged, the Retsina MEV module
+`v1.0.0` as a binary, a service unit, example settings and the
+[installation guide](https://github.com/RetsinaSoftware/mev-runner/blob/main/INSTALL.md).
+The [release page](https://github.com/RetsinaSoftware/mev-runner/releases/tag/v1.0.0)
+states the SHA-256 of the archive.
+
+The module is proprietary and the Apache-2.0 license of this repository does
+not cover it. The same module file is released as
+[retsina-mev-module `v1.0.0`](https://github.com/RetsinaSoftware/retsina-mev-module/releases/tag/v1.0.0).
+See [README.md](README.md#module).
