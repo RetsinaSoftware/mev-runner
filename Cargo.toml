@@ -1,0 +1,36 @@
+# Generated for mev-runner v1.0.0 from the workspace manifest of
+# rino-jito v4.5.2: only what mev-runner and mev-api use.
+
+[workspace]
+members = ["mev-api", "mev-runner"]
+resolver = "2"
+
+[workspace.package]
+edition = "2024"
+homepage = "https://github.com/RetsinaSoftware/mev-runner"
+license = "Apache-2.0"
+repository = "https://github.com/RetsinaSoftware/mev-runner"
+rust-version = "1.99.1"
+version = "1.0.0"
+
+[workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(target_os, values(\"solana\"))", "cfg(feature, values(\"stable-abi\", \"no-entrypoint\"))", "cfg(target_arch, values(\"sbf\"))"] }
+
+[workspace.lints.clippy]
+arithmetic_side_effects = "deny"
+default_trait_access = "deny"
+manual_let_else = "deny"
+uninlined_format_args = "deny"
+used_underscore_binding = "deny"
+new_without_default = "allow"
+
+[workspace.dependencies]
+bytemuck = "1.25.2"
+hex = "0.4.3"
+libc = "0.2.191"
+loom = "0.7.2"
+solana-sha256-hasher = "3.1.0"
+
+[profile.release]
+split-debuginfo = "unpacked"
+lto = "thin"

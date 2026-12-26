@@ -1,0 +1,24 @@
+[package]
+name = "mev-runner"
+description = "Runner process that hosts an out-of-process MEV module"
+version = { workspace = true }
+repository = { workspace = true }
+homepage = { workspace = true }
+license = { workspace = true }
+edition = { workspace = true }
+rust-version = { workspace = true }
+publish = false
+
+[[bin]]
+name = "mev-runner"
+path = "src/main.rs"
+
+[dependencies]
+hex = { workspace = true }
+libc = { workspace = true }
+mev-api = { path = "../mev-api" }
+# `--module-sha256`: the streaming `Hasher` needs the `sha2` feature.
+solana-sha256-hasher = { workspace = true, features = ["sha2"] }
+
+[lints]
+workspace = true
