@@ -82,8 +82,9 @@ it.
 | [docs/mev/DESIGN.md](docs/mev/DESIGN.md) | overview of the design |
 
 `INSTALL.md` and `OPTIONS.md` are on the branch `main` and were added after
-the tag `v1.0.0`. The first-install archive holds the full guide of
-`OPTIONS.md` under the name `INSTALL.md`. The pages in `docs/mev/` are those of
+the tag `v1.0.0`. The first-install archive is unchanged and holds the
+original full guide under the name `INSTALL.md`. `OPTIONS.md` is that guide
+as updated online, with clarifications for both forks. The pages in `docs/mev/` are those of
 [rino-jito](https://github.com/RetsinaSoftware/rino-jito) `v4.5.2`, and the
 validator paths and tags they name are in that repository.
 

@@ -3,11 +3,20 @@
 This page is the advanced reference. The short path is [INSTALL.md](INSTALL.md).
 Start there on a host that already runs a Rino `v4.5.2` validator.
 
-From "The full guide" on, this page is the guide that ships as `INSTALL.md`
-inside the first-install archive of the
-[`v1.0.0` release](https://github.com/RetsinaSoftware/mev-runner/releases/tag/v1.0.0).
-It also covers the validator build and its replacement with a backup. "This
-archive" and "this guide" below mean that archive and that guide.
+From "The full guide" on, this page is the guide of the first-install archive
+of the
+[`v1.0.0` release](https://github.com/RetsinaSoftware/mev-runner/releases/tag/v1.0.0),
+updated online with clarifications for both forks. The archive is unchanged,
+byte for byte, and holds the original guide as `INSTALL.md`.
+This page also covers the validator build and its replacement with a backup.
+"This archive" below means that unchanged `v1.0.0` archive, and "this guide"
+means this updated page.
+
+On a host that already runs the Rino `v4.5.2` build of either fork, skip the
+validator build of section 3 and the binary replacement of section 5. The
+runner build, the options and the restart are still needed. A stock upstream
+validator with the same version number is not that build, so skip nothing
+there.
 
 | Topic | Section |
 | --- | --- |
@@ -119,11 +128,13 @@ license for it.
   can reach. This is why the runner gets an account of its own that cannot
   read the ledger or any validator key.
 - **Nothing here changes your validator's identity, vote account, cluster,
-  ledger, account or service.** You replace the validator binary and add two
-  options. Every other argument stays as it is.
+  ledger, account or service.** You add two options, and you replace the
+  validator binary only if it is not the Rino `v4.5.2` build yet. Every other
+  argument stays as it is, except the BAM flags of `rino-jito` below.
 - **On `rino-jito` the feed and BAM exclude each other.** A validator
-  started with `--mev-socket` refuses a `--bam-url`. `rino-agave` has no
-  BAM.
+  started with `--mev-socket` refuses a nonempty `--bam-url`, and
+  `--bam-direct` fails without one. Remove both if present. Do not set a BAM
+  URL at runtime while the feed is on. `rino-agave` has neither flag.
 - **The validator already has an RPC on the loopback interface.** The module
   reads programs from the validator's own RPC at `127.0.0.1`. Before you
   begin, the validator must already answer `getVersion` and `getAccountInfo`
@@ -197,7 +208,8 @@ unless a step says otherwise.
 
 ## 2. Look at the existing validator
 
-Set these four values for your host. The lines below are an example.
+Set these four values for your host. The lines below are an example for
+either fork. Use the real name of your unit.
 
 ```bash
 export VALIDATOR_UNIT=agave-validator.service
@@ -225,6 +237,9 @@ getcap "$VALIDATOR_BIN"
 
 ## 3. Build the validator and the runner
 
+If the Rino `v4.5.2` build of your fork is already installed and running, skip the
+two validator builds and go on at the runner build below.
+
 Build the fork you already run, at the tag of the table above, on the kind of
 host that will run it. For the Jito line.
 
@@ -246,8 +261,13 @@ Then the runner, which is released as source only.
 
 ```bash
 (cd mev-runner && cargo build --release --locked -p mev-runner)
-"${NEW_BIN:?}" --version
 mev-runner/target/release/mev-runner --help | head -n 3
+```
+
+If you built a validator above, check it as well.
+
+```bash
+"${NEW_BIN:?}" --version
 ```
 
 The validator reports version `4.5.2`. Nothing is installed
@@ -296,6 +316,9 @@ procedure before the service is enabled. The service unit adds a second
 barrier in section 8, and does not replace this one.
 
 ## 5. Install the validator and restart it
+
+With the Rino `v4.5.2` build already installed, skip **Back up and install**
+and **XDP** and go on at **Options**. XDP then stays as the validator has it.
 
 **Back up and install.** The new binary is written beside the old one and then
 renamed over it, so the installed path never holds half a file. Owner and
@@ -346,13 +369,17 @@ Write that number.
 ```
 
 - Do not rewrite the command line. Keep the identity, the vote account, the
-  entrypoints, the ledger and every other argument exactly as they are.
+  entrypoints, the ledger and every other argument exactly as they are,
+  apart from the BAM flags of `rino-jito` below.
 - The validator accepts a runner of that numeric user id and of no other.
 - Do not add `--mev-inject` or any `--mev-gate-*` option. This setup does not
   use them and they stay off.
-- On `rino-jito`, a `--bam-url` must not be set. The validator refuses to
-  start with both.
-- The validator's own RPC must listen on the loopback interface, since the
+- On `rino-jito`, remove `--bam-url` and `--bam-direct` if present, and note
+  them for a later rollback. The validator refuses to start with the feed and
+  a BAM URL, and `--bam-direct` fails without a URL. Do not set a BAM URL at
+  runtime while the feed is on. `rino-agave` has neither flag.
+- The validator's own RPC must listen on the loopback interface and answer
+  `getVersion` and `getAccountInfo`, since the
   module reads programs from it. This guide assumes port 8899. It is the RPC
   that "Before you start" requires. Do not add a public RPC address for it.
 - If the validator's unit restricts the file system, it must still be able to
@@ -388,6 +415,7 @@ tr '\0' '\n' < "/proc/$(systemctl show "$VALIDATOR_UNIT" -p MainPID --value)/cmd
 sudo journalctl -u "$VALIDATOR_UNIT" --since -30min | grep -c 'mev: accepting runners'
 sudo test -S /run/mev/validator.sock && sudo stat -c '%U %G %a %n' /run/mev /run/mev/validator.sock
 curl -s -X POST -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"getVersion"}' http://127.0.0.1:8899
+curl -s -X POST -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"getAccountInfo","params":["11111111111111111111111111111111",{"encoding":"base64"}]}' http://127.0.0.1:8899
 ```
 
 - The second command prints the two options with their values. If the unit
@@ -396,7 +424,9 @@ curl -s -X POST -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,
 - The count of the log line is at least 1. If your validator logs to a file,
   search that file for `mev: accepting runners`.
 - `/run/mev` shows your validator's account, `mevfeed` and `750`.
-- The RPC answers with `4.5.2`.
+- The RPC answers `getVersion` with `4.5.2`.
+- `getAccountInfo` reads the system program and answers with a
+  `result.value` that is not `null`.
 
 **Roll back the validator.** Put the previous binary back the same way, with
 the capabilities it had, remove the two options, and restart in a window.
@@ -409,7 +439,14 @@ sudo test -s "${VALIDATOR_BIN:?}.previous" && sudo test ! -e "$VALIDATOR_BIN.new
 ```
 
 Leave the `setcap` line out, or use the zero-copy line, as in the
-installation above.
+installation above. If the binary was never replaced, skip these commands
+and only change the arguments.
+
+On `rino-jito`, to return to BAM, restore only the BAM settings that were
+used before. That is the earlier `--bam-url`, and `--bam-direct` with it
+only if it was used before. Do it in the same edit that removes the two
+options. Run `sudo systemctl daemon-reload` if a unit file changed. The
+restart of this rollback is then the only one.
 
 ## 6. Install the runner and the module
 
@@ -699,6 +736,9 @@ sudo systemctl disable --now mev-runner
 ```
 
 Then remove `--mev-socket` and `--mev-runner-uid` from the validator's
-arguments and restart it in a restart window, by your own procedure. The feed
-is then off. To leave this validator build as well, use the rollback of
-section 5.
+arguments. On `rino-jito`, to return to BAM, restore in that same edit only
+the BAM settings used before, the earlier `--bam-url` and with it
+`--bam-direct` only if it was used. Run `sudo systemctl daemon-reload` if a
+unit file changed. Then restart the validator once in a restart window, by
+your own procedure. The feed is then off. To leave this validator build as
+well, use the rollback of section 5.

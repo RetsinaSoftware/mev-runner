@@ -485,13 +485,17 @@ def report(uid):
 The runner is installed and is not running.
 
 Validator configuration is your own step, and this installer never does it.
-Add exactly these two options to the validator's existing arguments.
+Add exactly these two options to the validator's existing arguments, on rino-jito
+and on rino-agave alike.
 
     --mev-socket /run/mev/validator.sock --mev-runner-uid {uid}
 
-On rino-jito remove --bam-url as well, since the validator refuses to start with
-both and does not run BAM with the feed on. Then restart the validator in a
-restart window by your own procedure. See step 3 of INSTALL.md.
+On rino-jito also remove --bam-url and --bam-direct if present. Save these BAM
+settings first, for a later rollback. The validator refuses to start with the
+feed and a BAM URL, and --bam-direct fails without one.
+Do not set a BAM URL at runtime while the feed is on. rino-agave has neither flag.
+Keep every other argument. Then restart the validator in a restart window by your
+own procedure. See step 3 of INSTALL.md, and step 6 for the start of the runner.
 """)
 
 

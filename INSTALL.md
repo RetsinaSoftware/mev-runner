@@ -1,17 +1,20 @@
 # Install mev-runner v1.0.0 with the Retsina MEV module v1.0.0
 
-For a host that already runs a Rino `v4.5.2` validator as a systemd service.
-Install the validator first, from
+For a host that already runs a Rino `v4.5.2` validator as a systemd service,
+built by hand from source with the guide of
 [rino-jito](https://github.com/RetsinaSoftware/rino-jito/blob/main/INSTALL.md)
 or [rino-agave](https://github.com/RetsinaSoftware/rino-agave/blob/main/INSTALL.md).
+Its unit must set a `User=` that is not root. The steps are the same for
+either fork, and the one difference is BAM in step 3. The runner's installer
+leaves every change and the restart of the validator to you.
 Everything else is in [OPTIONS.md](OPTIONS.md).
 
 - **Load only a module you trust.** It sees transactions before the block is
   public.
 - **No key and no sending.** The unit always starts the module with
   `live_send=0` and `inject_enabled=0`. Never give the runner a key file.
-- **Loopback RPC.** The validator answers RPC at `127.0.0.1:8899`. Keep it
-  closed to other hosts.
+- **Loopback RPC.** The validator answers `getVersion` and `getAccountInfo`
+  at `127.0.0.1:8899`. Keep it closed to other hosts.
 - **Host.** Rust from [rustup](https://rustup.rs), a C linker, and the
   [requirements of the host](OPTIONS.md#requirements-of-the-host).
 
@@ -57,7 +60,13 @@ Two things stay separate from the installation.
 - **Activation.** It is offered only if `mev-runner` shares no group with
   root or the validator's account and is denied read and enter on every
   hidden directory. Your approval then covers `systemctl daemon-reload` and
-  the start of `mev-runner` alone. Otherwise the runner stays off.
+  the start of `mev-runner` alone. Otherwise the runner stays off. Leaving
+  it off until step 3 is done avoids its retries against a missing socket.
+
+Only after a successful installation, do step 3 and then step 6. If
+activation was not offered, first correct what the installer listed and pass
+[Security verification](OPTIONS.md#security-verification). Do not start the
+runner before that.
 
 If the installer stops part way, it removes nothing and lists what it
 completed. Continue by hand with the matching step below.
@@ -87,7 +96,8 @@ states the same digest, and it covers the module.
 
 This is a first install, so the group `mevfeed` and the user `mev-runner` must
 not exist yet. Set the name of the validator's unit. It is the only value this
-step needs.
+step needs. The line below is an example for either fork. Use the real name
+of your unit.
 
 ```bash
 VALIDATOR_UNIT=agave-validator.service
@@ -121,19 +131,33 @@ or ledger access. For a recommended permission audit, see
 
 ## 3. Validator options and restart
 
-Add only the two printed options to the validator's existing arguments.
-Injection and the gate stay off. On `rino-jito` remove `--bam-url`, since the
-validator refuses to start with both. If you changed a unit file, run
-`sudo systemctl daemon-reload` before the restart. Restart the validator in a
-restart window by your own procedure. After replay its log has
-`mev: accepting runners`, and the socket exists.
+Add only these two options to the validator's existing arguments, on either
+fork. Here 987 stands for the user id of `mev-runner` that step 2 or the
+installer printed. Write that number.
+
+```text
+--mev-socket /run/mev/validator.sock --mev-runner-uid 987
+```
+
+- **`rino-jito`.** Remove `--bam-url` and `--bam-direct` if present. Save
+  these BAM settings first, for a later rollback. The
+  validator refuses to start with the feed and a BAM URL, and `--bam-direct`
+  fails without a URL. Do not set a BAM URL at runtime while the feed is on.
+- **`rino-agave`.** It has neither flag, so nothing is removed.
+- **Both.** Keep every other argument, XDP included. Injection and the gate
+  stay off, so add no `--mev-inject` and no `--mev-gate-*` option.
+
+If you changed a unit file, run `sudo systemctl daemon-reload` before the
+restart. Restart the validator in a restart window by your own procedure.
+After replay its log has `mev: accepting runners`, and the socket exists.
 
 ```bash
 sudo test -S /run/mev/validator.sock && sudo stat -c '%U %G %a' /run/mev
 ```
 
-It prints the validator's account, `mevfeed` and `750`. The loopback RPC check
-is in [section 5 of OPTIONS.md](OPTIONS.md#5-install-the-validator-and-restart-it).
+It prints the validator's account, `mevfeed` and `750`. The loopback checks
+of `getVersion` and `getAccountInfo` are in
+[section 5 of OPTIONS.md](OPTIONS.md#5-install-the-validator-and-restart-it).
 
 ## 4. Install
 
@@ -186,6 +210,12 @@ sudoedit /etc/systemd/system/mev-runner.service
 A missing path in `InaccessiblePaths=` stops the unit from starting.
 
 ## 6. Start and verify
+
+Start the runner after step 3. Started earlier, it exits with 2 and tries
+again every 5 s until the validator has the two options and was restarted.
+If the installer already started the runner, skip the first command. Run
+only `systemctl status mev-runner --no-pager` and the `journalctl` line to
+check its status and journal.
 
 ```bash
 sudo systemctl daemon-reload && sudo systemctl enable --now mev-runner &&
