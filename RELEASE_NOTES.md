@@ -57,8 +57,11 @@ Added to the release page after the tag, as its only assets, are the
 first-install archive
 `mev-runner-v1.0.0-with-module-v1.0.0-x86_64-linux-gnu.tar.gz` and its
 `.sha256`. The archive holds this source, unchanged, the Retsina MEV module
-`v1.0.0` as a binary, a service unit, example settings and the
-[installation guide](https://github.com/RetsinaSoftware/mev-runner/blob/main/INSTALL.md).
+`v1.0.0` as a binary, a service unit, example settings and a full
+installation guide. That guide is on `main` as
+[OPTIONS.md](https://github.com/RetsinaSoftware/mev-runner/blob/main/OPTIONS.md).
+The short path is
+[INSTALL.md](https://github.com/RetsinaSoftware/mev-runner/blob/main/INSTALL.md).
 The [release page](https://github.com/RetsinaSoftware/mev-runner/releases/tag/v1.0.0)
 states the SHA-256 of the archive.
 
