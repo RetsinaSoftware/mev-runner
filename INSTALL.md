@@ -17,19 +17,30 @@ Everything else is in [OPTIONS.md](OPTIONS.md).
 
 ## One command
 
-Open [install.py](install.py) on the `main` branch and save it with the
-**Download raw file** button of GitHub. No clone is needed. The script is not
-in the `v1.0.0` tag or its archive. Review the file, then run it from the
-download directory as your normal operator account, never as root. To rehearse
-first, run `python3 install.py --dry-run`. Besides the host requirements above
-it needs `curl`, `rustup` with `cargo`, `sudo` and Python 3.10 or later with
-`tarfile.data_filter`, and no extra Python packages.
+Review [install.py](install.py) on the `main` branch first. No clone is
+needed. The script is not in the `v1.0.0` tag or its archive. Run either
+command below in a new, empty directory as your regular operator account,
+never as root. Each downloads the latest `install.py` from `main` and
+writes over any `install.py` already in the directory. Besides the host
+requirements above it needs `curl`, `rustup` with `cargo`, `sudo` and Python
+3.10 or later with `tarfile.data_filter`, and no extra Python packages.
+
+**Dry run**
 
 ```bash
-python3 install.py
+curl -fsSLO https://raw.githubusercontent.com/RetsinaSoftware/mev-runner/main/install.py && python3 install.py --dry-run
 ```
 
-This one command is the whole first installation of the runner. It asks for
+**Install**
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/RetsinaSoftware/mev-runner/main/install.py && python3 install.py
+```
+
+After a successful dry run you can run `python3 install.py` in the same
+directory instead, which reuses that same copy.
+
+The install command is the whole first installation of the runner. It asks for
 the validator's unit, your public wallet address, the CPUs and the memory
 limit of the runner, and the directories of the ledger and of the validator
 keys to hide from it. It never asks for a key. After your approval it does
