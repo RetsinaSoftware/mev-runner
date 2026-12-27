@@ -16,8 +16,7 @@ Everything else is in [OPTIONS.md](OPTIONS.md).
   [requirements of the host](OPTIONS.md#requirements-of-the-host).
 
 Work in a new, empty directory and in one interactive bash shell. Stop at any
-error and correct it before you go on. The load check in step 4 is the one
-exception and ends with exit code 2.
+error and correct it before you go on.
 
 ## 1. Download, check and build
 
@@ -38,11 +37,11 @@ states the same digest, and it covers the module.
 ## 2. Runner account
 
 This is a first install, so the group `mevfeed` and the user `mev-runner` must
-not exist yet. Set the validator's unit, ledger and identity key file. The key
-is tested and never read.
+not exist yet. Set the name of the validator's unit. It is the only value this
+step needs.
 
 ```bash
-VALIDATOR_UNIT=agave-validator.service LEDGER=/mnt/ledger KEY=/path/to/validator-keypair.json
+VALIDATOR_UNIT=agave-validator.service
 ```
 
 ```bash
@@ -57,22 +56,19 @@ VALIDATOR_USER="$(systemctl show "${VALIDATOR_UNIT:?}" -p User --value)" &&
 If a creation command fails, check what exists and resume at the failed
 command. Never reuse a group or an account you did not create here.
 
-The runner must have a user id of its own and no access to the ledger or a
-key. This block prints the validator options only when that holds.
+The runner must have a user id of its own, neither root's nor the
+validator's. This block prints the two validator options for step 3 only when
+that holds.
 
 ```bash
 RUNNER_UID="$(id -u mev-runner)" && VALIDATOR_UID="$(id -u "${VALIDATOR_USER:?}")" &&
     [ "$RUNNER_UID" != 0 ] && [ "$RUNNER_UID" != "$VALIDATOR_UID" ] &&
-    VALIDATOR_GID="$(id -g "$VALIDATOR_USER")" && RUNNER_GIDS="$(id -G mev-runner)" &&
-    [[ " $RUNNER_GIDS " != *" $VALIDATOR_GID "* ]] &&
-    sudo test -d "${LEDGER:?}" && sudo -u mev-runner test ! -r "$LEDGER" && sudo -u mev-runner test ! -x "$LEDGER" &&
-    sudo test -f "${KEY:?}" && sudo -u mev-runner test ! -r "$KEY" &&
     printf -- '--mev-socket /run/mev/validator.sock --mev-runner-uid %s\n' "$RUNNER_UID"
 ```
 
-With no output, correct the path or the permissions and run it again. Before
-you go on, repeat this block with `KEY` set to every other validator key file.
-Details are in [section 4 of OPTIONS.md](OPTIONS.md#4-runner-account-and-socket-directory).
+If no flags appear, check the two user IDs. The runner needs no validator key
+or ledger access. For a recommended permission audit, see
+[Security verification](OPTIONS.md#security-verification).
 
 ## 3. Validator options and restart
 
@@ -117,15 +113,10 @@ test -s "module/${MODULE:?}" && test -s mev-runner/target/release/mev-runner &&
 
 ### Check that the module loads
 
-This run contacts no validator and uses no key. Its socket path cannot exist.
-
-```bash
-sudo -u mev-runner /opt/mev/bin/mev-runner --socket /dev/null/mev.sock --module "/opt/mev/lib/${MODULE:?}" --module-sha256 "${MODULE_SHA256:?}" --set live_send=0 --set inject_enabled=0
-echo "exit code $?"
-```
-
-Expect a line with `loaded module` and `module_version="1.0.0"`, then exit
-code 2. Exit code 4 is a failure, and the line before it names the cause.
+Step 6 loads the module under systemd. For an optional
+[manual load test](OPTIONS.md#check-that-the-module-loads) outside its
+sandbox, first pass [Security verification](OPTIONS.md#security-verification).
+Use the same shell for `MODULE_SHA256`.
 
 ## 5. Settings and service unit
 

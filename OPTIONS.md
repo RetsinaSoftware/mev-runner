@@ -14,6 +14,7 @@ archive" and "this guide" below mean that archive and that guide.
 | Host checks and build packages | [Requirements of the host](#requirements-of-the-host) |
 | Download and digests | [1](#1-download-and-check) |
 | Existing validator, build | [2](#2-look-at-the-existing-validator), [3](#3-build-the-validator-and-the-runner) |
+| Recommended permission audit for the short path | [Security verification](#security-verification) |
 | Runner account, socket directory, separation checks | [4](#4-runner-account-and-socket-directory) |
 | Validator binary with backup, XDP capabilities, options, restart, rollback | [5](#5-install-the-validator-and-restart-it) |
 | Runner and module files, offline load check | [6](#6-install-the-runner-and-the-module), [Check that the module loads](#check-that-the-module-loads) |
@@ -33,6 +34,47 @@ archive" and "this guide" below mean that archive and that guide.
 | Module configuration | `/etc/mev-runner/arb.json` | [section 7](#7-settings) |
 | `After=`, `AllowedCPUs=`, `MemoryMax=`, `InaccessiblePaths=` | `/etc/systemd/system/mev-runner.service` | [section 8](#8-service-unit), [Run it as a service](docs/mev/OPERATOR.md#run-it-as-a-service) |
 | Session status and detach | the validator | [Status and detach](docs/mev/OPERATOR.md#status-and-detach) |
+
+## Security verification
+
+This audit belongs to the short path of [INSTALL.md](INSTALL.md), not to the
+archive's guide. It is recommended before the first start of the service. It
+is required before a direct run of the runner outside systemd, such as
+[Check that the module loads](#check-that-the-module-loads), which has no
+sandbox. In both cases Unix permissions must still keep the ledger and the
+keys private.
+
+Use Bash, in any shell after step 2. Set the validator's unit and the value of
+its `--ledger` argument.
+
+```bash
+VALIDATOR_UNIT=agave-validator.service LEDGER=/mnt/ledger
+```
+
+Each check must print `ok`. Anything else prints `FAIL` or an error, also for
+a mistyped name or path or a failed `sudo`. The group check covers only the
+validator's primary group.
+
+```bash
+VALIDATOR_USER="$(systemctl show "${VALIDATOR_UNIT:?}" -p User --value)" && RUNNER_UID="$(id -u mev-runner)" && VALIDATOR_UID="$(id -u "${VALIDATOR_USER:?the validator unit sets no User=}")" && [ "$RUNNER_UID" != 0 ] && [ "$RUNNER_UID" != "$VALIDATOR_UID" ] && echo "ok: runner uid $RUNNER_UID" || echo "FAIL: an account was not found, or the runner has no uid of its own"
+VALIDATOR_GID="$(id -g "${VALIDATOR_USER:?}")" && RUNNER_GIDS="$(id -G mev-runner)" && [[ " $RUNNER_GIDS " != *" $VALIDATOR_GID "* ]] && echo "ok: groups" || echo "FAIL: mev-runner is in the validator's group, or an account was not found"
+sudo test -d "${LEDGER:?}" && sudo -u mev-runner test ! -r "$LEDGER" && sudo -u mev-runner test ! -x "$LEDGER" && echo "ok: ledger" || echo "FAIL: the ledger is missing, or mev-runner can read or enter it"
+```
+
+Repeat the key check for every validator key file, with `KEY` set to its
+path. It never reads the file's content.
+
+```bash
+KEY=/path/to/validator-keypair.json
+sudo test -f "${KEY:?}" && sudo -u mev-runner test ! -r "$KEY" && echo "ok: key not readable" || echo "FAIL: $KEY is missing, or mev-runner can read it"
+```
+
+At a `FAIL`, do not start the runner. With a correct path and a working
+`sudo`, a `FAIL` for the ledger or a key means that its permissions let other
+accounts in. Give them and their directories to the validator's account with
+no access for others, for example mode 0700 for a directory and 0600 for a key
+file, then run the checks again. The `InaccessiblePaths=` lines of the service
+unit are a second barrier and do not replace this one.
 
 ## The full guide
 
