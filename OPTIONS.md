@@ -24,6 +24,7 @@ there.
 | Download and digests | [1](#1-download-and-check) |
 | Existing validator, build | [2](#2-look-at-the-existing-validator), [3](#3-build-the-validator-and-the-runner) |
 | Recommended permission audit for the short path | [Security verification](#security-verification) |
+| Optional limits for larger accounts, CPUs of the module | [Optional tuning](#optional-tuning) |
 | Runner account, socket directory, separation checks | [4](#4-runner-account-and-socket-directory) |
 | Validator binary with backup, XDP capabilities, options, restart, rollback | [5](#5-install-the-validator-and-restart-it) |
 | Runner and module files, offline load check | [6](#6-install-the-runner-and-the-module), [Check that the module loads](#check-that-the-module-loads) |
@@ -36,6 +37,8 @@ there.
 | Setting | Where it is set | Reference |
 | --- | --- | --- |
 | `--mev-socket`, `--mev-runner-uid` | the validator's arguments | [section 5](#5-install-the-validator-and-restart-it), [Validator options](docs/mev/OPERATOR.md#validator-options) |
+| `--mev-max-account-bytes`, `--mev-max-record-bytes`, `--mev-max-commit-call-bytes` | the validator's arguments, optional | [Larger accounts](#larger-accounts), [Validator options](docs/mev/OPERATOR.md#validator-options) |
+| `engine_cpu_core`, `scan_replica_cpu_core` | `/etc/mev-runner/arb.json`, optional | [Module CPUs](#module-cpus) |
 | `--mev-inject`, `--mev-gate-*` | unused in this setup | [Validator options](docs/mev/OPERATOR.md#validator-options) |
 | `--xdp-zero-copy`, `--no-xdp` and file capabilities | the validator's arguments and binary | [section 5](#5-install-the-validator-and-restart-it) |
 | `MEV_SOCKET`, `MEV_MODULE`, `MEV_MODULE_SHA256`, `MEV_WALLET`, `MEV_CONFIG`, `MEV_RPC` | `/etc/mev-runner/mev-runner.env` | [section 7](#7-settings) |
@@ -84,6 +87,165 @@ accounts in. Give them and their directories to the validator's account with
 no access for others, for example mode 0700 for a directory and 0600 for a key
 file, then run the checks again. The `InaccessiblePaths=` lines of the service
 unit are a second barrier and do not replace this one.
+
+## Optional tuning
+
+Both parts are optional, and the installation works without them.
+
+### Larger accounts
+
+The module logs `validator account limit appears to be 65536 bytes` when an
+account holds more data than the validator copies into the feed, for example
+131097 bytes. The validator has three optional limits for this, described in
+[Validator options](docs/mev/OPERATOR.md#validator-options).
+
+| Option | Value | Meaning |
+| --- | --- | --- |
+| `--mev-max-account-bytes` | `1048576` | data copied per account, up to 1 MiB |
+| `--mev-max-record-bytes` | `2097152` | size of one record, up to 2 MiB. The default feed ring of 16 MiB holds it |
+| `--mev-max-commit-call-bytes` | `4194304` | budget of one commit call, 4 MiB |
+
+- An account with more data than the first limit is still truncated, and the
+  record and call budgets can still limit several large writes together. The
+  message can therefore still appear.
+- Higher limits cost the validator and the runner more memory and more work.
+  Watch `MemoryCurrent` of section 10 against `MemoryMax=`.
+
+Check first that the installed validator has the three options. Use the path
+of your binary. The command prints all three names.
+
+```bash
+agave-validator --help | grep -E -- '--mev-max-(account|record|commit-call)-bytes'
+```
+
+Add them after the two required options, in the same file. Here 987 again
+stands for the user id of `mev-runner`.
+
+```text
+--mev-socket /run/mev/validator.sock --mev-runner-uid 987 --mev-max-account-bytes 1048576 --mev-max-record-bytes 2097152 --mev-max-commit-call-bytes 4194304
+```
+
+Every rule of section 5 still applies. Keep all other arguments, add no
+`--mev-inject` and no `--mev-gate-*` option, and on `rino-jito` leave
+`--bam-url` and `--bam-direct` out.
+
+On a first install, add the three options in the same edit as the two
+required ones and continue in [INSTALL.md](INSTALL.md). The runner is
+started there.
+
+With a runner that is already installed, do the following in a restart
+window.
+
+1. Stop the runner with `sudo systemctl stop mev-runner`.
+2. Edit the validator's arguments. Run `sudo systemctl daemon-reload` if a
+   unit file changed.
+3. Restart the validator by your own procedure.
+4. Wait until the socket and RPC checks of **Verify** in section 5 pass. Its
+   second command prints the two required options and the three limits.
+5. Start the runner with `sudo systemctl start mev-runner`, then
+   [check the current run](#check-the-current-run).
+
+To undo this, follow the same five steps and remove the three options in
+step 2. Keep the two required ones.
+
+### Module CPUs
+
+The runner's `--cpu` pins the feed thread, and the installer sets it to the
+first CPU of `AllowedCPUs=`. Two threads of the module take their CPUs from
+`/etc/mev-runner/arb.json`, with `engine_cpu_core` 1 and
+`scan_replica_cpu_core` 2 as defaults. For a CPU outside `AllowedCPUs=` the
+module logs `ignoring cpu core` with
+`outside process allowed CPU affinity mask`.
+
+The shipped `--cpu 2` and the default `scan_replica_cpu_core` 2 share one
+CPU. Separate pins need three logical CPUs in `AllowedCPUs=`, one for the
+feed and one for each field. With fewer, let the threads share CPUs or skip
+this tuning. To add CPUs, first reserve ones that the validator and other
+services do not use, then add them to `AllowedCPUs=`, run
+`sudo systemctl daemon-reload` and restart the runner.
+
+With `AllowedCPUs=2-5` and `--cpu 2`, for example, the shipped file with
+both fields added reads as below.
+
+```json
+{
+  "humidifi_jupiter_metadata_refresh_enabled": false,
+  "scorch_jupiter_metadata_refresh_enabled": false,
+  "engine_cpu_core": 3,
+  "scan_replica_cpu_core": 4
+}
+```
+
+The file exists after step 4 of INSTALL.md or after the installer has run.
+Read these rules before you edit it.
+
+- Keep every setting that is already in the file, the two metadata settings
+  with `false` included.
+- If a CPU field is already there, change its value in place. Add a field
+  only if it is missing. A repeated key passes the syntax check below, so
+  look for one yourself.
+- The first command makes a backup and stops if a backup already exists.
+  Keep that earlier backup under another name before you run it again.
+
+```bash
+sudo test ! -e /etc/mev-runner/arb.json.before-cpus && sudo test ! -L /etc/mev-runner/arb.json.before-cpus &&
+    sudo cp -p -- /etc/mev-runner/arb.json /etc/mev-runner/arb.json.before-cpus &&
+    sudoedit /etc/mev-runner/arb.json
+```
+
+Then check the JSON syntax, the owner and the mode. The last line prints
+`ok` only for valid JSON with `root mev-runner 640`.
+
+```bash
+sudo cat /etc/mev-runner/arb.json | python3 -I -m json.tool > /dev/null &&
+    [ "$(sudo stat -c '%U %G %a' /etc/mev-runner/arb.json)" = 'root mev-runner 640' ] &&
+    echo ok
+```
+
+On a first install, continue in [INSTALL.md](INSTALL.md), and step 6 starts
+the runner. If the runner is already running, restart only the runner. The
+validator is not restarted.
+
+```bash
+sudo systemctl restart mev-runner
+```
+
+Then [check the current run](#check-the-current-run). If you also edit the
+runner's unit, run `sudo systemctl daemon-reload` before the restart, and
+again when you undo that edit.
+
+To undo the change, restore the backup. Then restart the runner if it is
+running.
+
+```bash
+sudo test -s /etc/mev-runner/arb.json.before-cpus &&
+    sudo install -o root -g mev-runner -m 0640 -- /etc/mev-runner/arb.json.before-cpus /etc/mev-runner/arb.json
+```
+
+### Check the current run
+
+This reads the journal of the runner's current start only, so lines from
+before the last restart do not appear. Run it about a minute after the start.
+
+```bash
+RUN_ID="$(systemctl show mev-runner --value -p InvocationID)" && [ -n "$RUN_ID" ] &&
+    sudo journalctl _SYSTEMD_INVOCATION_ID="$RUN_ID" --no-pager |
+    grep -E 'engine thread pinned to core|scan replica thread pinned to core|ignoring cpu core|outside process allowed CPU affinity mask|validator account limit appears to be|mev-runner stats:'
+```
+
+- A `mev-runner stats:` line appears every 10 s.
+- If you set the CPU fields, `engine thread pinned to core` and
+  `scan replica thread pinned to core` each appear with the CPU you chose,
+  and no line has `ignoring cpu core` or
+  `outside process allowed CPU affinity mask`.
+- If you added the three limits, a `validator account limit appears to be`
+  line means that an account still held more data than a limit. After
+  comparable writes, look for `truncated` in the validator's `mev-feed` log
+  entries. This counts truncated records separately from the runner's
+  `dropped` counter. See [METRICS.md](docs/mev/METRICS.md) for an overview
+  of feed metrics.
+
+Then go through the checklist of section 9.
 
 ## The full guide
 
@@ -384,6 +546,7 @@ Write that number.
   that "Before you start" requires. Do not add a public RPC address for it.
 - If the validator's unit restricts the file system, it must still be able to
   write `/run/mev`.
+- Optional limits are in [Larger accounts](#larger-accounts).
 
 If you changed a unit file, reload systemd before the unit is used again.
 That does not restart anything.
@@ -418,7 +581,8 @@ curl -s -X POST -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,
 curl -s -X POST -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"getAccountInfo","params":["11111111111111111111111111111111",{"encoding":"base64"}]}' http://127.0.0.1:8899
 ```
 
-- The second command prints the two options with their values. If the unit
+- The second command prints the two required options with their values, and
+  any optional limits you added. If the unit
   starts the validator through a script, look at the validator's own process
   instead.
 - The count of the log line is at least 1. If your validator logs to a file,
@@ -429,7 +593,10 @@ curl -s -X POST -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,
   `result.value` that is not `null`.
 
 **Roll back the validator.** Put the previous binary back the same way, with
-the capabilities it had, remove the two options, and restart in a window.
+the capabilities it had, remove the two options, the three limits from
+[Larger accounts](#larger-accounts) if added and any other feed setting you
+added, run `sudo systemctl daemon-reload` if a unit file changed, and
+restart in a window.
 
 ```bash
 sudo test -s "${VALIDATOR_BIN:?}.previous" && sudo test ! -e "$VALIDATOR_BIN.new" &&
@@ -528,6 +695,7 @@ Set these two lines. Leave the others unless your paths or port differ.
 - The unit always passes `live_send=0` and `inject_enabled=0` to the module,
   after everything else. These are the module's settings for a start without
   a key and without sending, and the settings file cannot override them.
+- Optional CPU fields are in [Module CPUs](#module-cpus).
 
 ## 8. Service unit
 
@@ -636,6 +804,8 @@ are in `mev-runner/docs/mev/` of this archive.
 | `status=226/NAMESPACE` | An `InaccessiblePaths=` line names a path that does not exist |
 | `status=203/EXEC` | `/opt/mev/bin/mev-runner` is missing or not executable. With SELinux, run the `restorecon` command of section 8 and look at `sudo ausearch -m avc -ts recent` |
 | `Result: oom-kill` | `MemoryMax=` is too low for the module on this host |
+| Module logs `validator account limit appears to be 65536 bytes` | An account holds more data than the validator copies into the feed. See [Larger accounts](#larger-accounts) |
+| Module logs `ignoring cpu core` with `outside process allowed CPU affinity mask` | A CPU field of `arb.json` names a CPU outside `AllowedCPUs=`. See [Module CPUs](#module-cpus) |
 | Attached, then detached after a while | The validator's log names the reason. See "Detach reasons" in OPERATOR.md |
 
 The unit does not restart the runner after 3, 4 or 64. Fix the cause, then run
@@ -736,9 +906,10 @@ sudo systemctl disable --now mev-runner
 ```
 
 Then remove `--mev-socket` and `--mev-runner-uid` from the validator's
-arguments. On `rino-jito`, to return to BAM, restore in that same edit only
-the BAM settings used before, the earlier `--bam-url` and with it
-`--bam-direct` only if it was used. Run `sudo systemctl daemon-reload` if a
-unit file changed. Then restart the validator once in a restart window, by
-your own procedure. The feed is then off. To leave this validator build as
-well, use the rollback of section 5.
+arguments, with the three limits from [Larger accounts](#larger-accounts)
+if added and any other feed setting you added. On `rino-jito`, to return to
+BAM, restore in that same edit only the BAM settings used before, the
+earlier `--bam-url` and with it `--bam-direct` only if it was used. Run
+`sudo systemctl daemon-reload` if a unit file changed. Then restart the
+validator once in a restart window, by your own procedure. The feed is then
+off. To leave this validator build as well, use the rollback of section 5.

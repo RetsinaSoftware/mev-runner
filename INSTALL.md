@@ -80,6 +80,9 @@ activation was not offered, first correct what the installer listed and pass
 [Security verification](OPTIONS.md#security-verification). Do not start the
 runner before that.
 
+The installer leaves `arb.json` as shipped. To choose the CPUs of the
+module's threads, see [Module CPUs](OPTIONS.md#module-cpus).
+
 If the installer stops part way, it removes nothing and lists what it
 completed. Continue by hand with the matching step below.
 
@@ -143,8 +146,8 @@ or ledger access. For a recommended permission audit, see
 
 ## 3. Validator options and restart
 
-Add only these two options to the validator's existing arguments, on either
-fork. Here 987 stands for the user id of `mev-runner` that step 2 or the
+Add these two required options to the validator's existing arguments, on
+either fork. Here 987 stands for the user id of `mev-runner` that step 2 or the
 installer printed. Write that number.
 
 ```text
@@ -159,6 +162,10 @@ installer printed. Write that number.
 - **Both.** Keep every other argument, XDP and `--no-voting` included if
   present. Injection and the gate
   stay off, so add no `--mev-inject` and no `--mev-gate-*` option.
+
+The validator has three optional limits for larger accounts. To add them in
+this same edit, see [Larger accounts](OPTIONS.md#larger-accounts) before the
+restart.
 
 If you changed a unit file, run `sudo systemctl daemon-reload` before the
 restart. Restart the validator in a restart window by your own procedure.
@@ -221,6 +228,9 @@ sudoedit /etc/systemd/system/mev-runner.service
 | unit | `InaccessiblePaths=` | the real path of the ledger and of every directory with a validator key, one line each |
 
 A missing path in `InaccessiblePaths=` stops the unit from starting.
+
+The module's own threads take their CPUs from `arb.json`. To set them, see
+[Module CPUs](OPTIONS.md#module-cpus) before step 6.
 
 ## 6. Start and verify
 
