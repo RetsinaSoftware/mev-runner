@@ -15,6 +15,44 @@ Everything else is in [OPTIONS.md](OPTIONS.md).
 - **Host.** Rust from [rustup](https://rustup.rs), a C linker, and the
   [requirements of the host](OPTIONS.md#requirements-of-the-host).
 
+## One command
+
+Open [install.py](install.py) on the `main` branch and save it with the
+**Download raw file** button of GitHub. No clone is needed. The script is not
+in the `v1.0.0` tag or its archive. Review the file, then run it from the
+download directory as your normal operator account, never as root. To rehearse
+first, run `python3 install.py --dry-run`. Besides the host requirements above
+it needs `curl`, `rustup` with `cargo`, `sudo` and Python 3.10 or later with
+`tarfile.data_filter`, and no extra Python packages.
+
+```bash
+python3 install.py
+```
+
+This one command is the whole first installation of the runner. It asks for
+the validator's unit, your public wallet address, the CPUs and the memory
+limit of the runner, and the directories of the ledger and of the validator
+keys to hide from it. It never asks for a key. After your approval it does
+steps 1, 2, 4 and 5 with the digest of step 1 and writes over nothing that
+exists. With `--dry-run` it downloads, builds and renders without `sudo` and
+installs nothing. It then still writes to the caches of `cargo` and `rustup`
+and skips the privileged checks of directories and permissions.
+
+Two things stay separate from the installation.
+
+- **Validator configuration.** The installer never edits or restarts the
+  validator. It prints the two options of step 3 with the runner's user id.
+  Adding them and the restart in a restart window remain yours.
+- **Activation.** It is offered only if `mev-runner` shares no group with
+  root or the validator's account and is denied read and enter on every
+  hidden directory. Your approval then covers `systemctl daemon-reload` and
+  the start of `mev-runner` alone. Otherwise the runner stays off.
+
+If the installer stops part way, it removes nothing and lists what it
+completed. Continue by hand with the matching step below.
+
+## Manual installation
+
 Work in a new, empty directory and in one interactive bash shell. Stop at any
 error and correct it before you go on.
 
