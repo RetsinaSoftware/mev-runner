@@ -9,12 +9,24 @@ either fork, and the one difference is BAM in step 3. The runner's installer
 leaves every change and the restart of the validator to you.
 Everything else is in [OPTIONS.md](OPTIONS.md).
 
+For a new non-voting Rino Agave host, begin with the host check of
+[New non-voting host](https://github.com/RetsinaSoftware/rino-agave/blob/main/INSTALL.md#new-non-voting-host)
+in its guide, then
+[step 1](https://github.com/RetsinaSoftware/rino-agave/blob/main/INSTALL.md#1-build),
+then the rest of that section, until that service runs under its non-root `User=` and passes the RPC checks
+below. Its fresh identity has no stake, so such a node serves to check that
+the validator, the feed and the runner connect. It is no test of block
+production.
+
 - **Load only a module you trust.** It sees transactions before the block is
   public.
 - **No key and no sending.** The unit always starts the module with
   `live_send=0` and `inject_enabled=0`. Never give the runner a key file.
 - **Loopback RPC.** The validator answers `getVersion` and `getAccountInfo`
-  at `127.0.0.1:8899`. Keep it closed to other hosts.
+  at `127.0.0.1:8899`. Keep it closed to other hosts. Check both before you
+  begin, with the two `curl` lines of
+  [section 5 of OPTIONS.md](OPTIONS.md#5-install-the-validator-and-restart-it).
+- **CPUs.** Reserve CPUs for the runner that the validator does not use.
 - **Host.** Rust from [rustup](https://rustup.rs), a C linker, and the
   [requirements of the host](OPTIONS.md#requirements-of-the-host).
 
@@ -144,7 +156,8 @@ installer printed. Write that number.
   validator refuses to start with the feed and a BAM URL, and `--bam-direct`
   fails without a URL. Do not set a BAM URL at runtime while the feed is on.
 - **`rino-agave`.** It has neither flag, so nothing is removed.
-- **Both.** Keep every other argument, XDP included. Injection and the gate
+- **Both.** Keep every other argument, XDP and `--no-voting` included if
+  present. Injection and the gate
   stay off, so add no `--mev-inject` and no `--mev-gate-*` option.
 
 If you changed a unit file, run `sudo systemctl daemon-reload` before the
