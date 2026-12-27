@@ -38,7 +38,7 @@ there.
 | --- | --- | --- |
 | `--mev-socket`, `--mev-runner-uid` | the validator's arguments | [section 5](#5-install-the-validator-and-restart-it), [Validator options](docs/mev/OPERATOR.md#validator-options) |
 | `--mev-max-account-bytes`, `--mev-max-record-bytes`, `--mev-max-commit-call-bytes` | the validator's arguments, optional | [Larger accounts](#larger-accounts), [Validator options](docs/mev/OPERATOR.md#validator-options) |
-| `engine_cpu_core`, `scan_replica_cpu_core` | `/etc/mev-runner/arb.json`, optional | [Module CPUs](#module-cpus) |
+| `engine_cpu_core`, `scan_replica_cpu_core` | `/etc/mev-runner/arb.json`, set by the installer, optional by hand | [Module CPUs](#module-cpus) |
 | `--mev-inject`, `--mev-gate-*` | unused in this setup | [Validator options](docs/mev/OPERATOR.md#validator-options) |
 | `--xdp-zero-copy`, `--no-xdp` and file capabilities | the validator's arguments and binary | [section 5](#5-install-the-validator-and-restart-it) |
 | `MEV_SOCKET`, `MEV_MODULE`, `MEV_MODULE_SHA256`, `MEV_WALLET`, `MEV_CONFIG`, `MEV_RPC` | `/etc/mev-runner/mev-runner.env` | [section 7](#7-settings) |
@@ -90,7 +90,8 @@ unit are a second barrier and do not replace this one.
 
 ## Optional tuning
 
-Both parts are optional, and the installation works without them.
+Both parts are optional, and the installation works without them. The
+larger limits are recommended, and `install.py` sets the module CPUs itself.
 
 ### Larger accounts
 
@@ -105,14 +106,22 @@ account holds more data than the validator copies into the feed, for example
 | `--mev-max-record-bytes` | `2097152` | size of one record, up to 2 MiB. The default feed ring of 16 MiB holds it |
 | `--mev-max-commit-call-bytes` | `4194304` | budget of one commit call, 4 MiB |
 
-- An account with more data than the first limit is still truncated, and the
+These are the recommended values. `install.py` prints them, apart from the
+two required options and together with the check below. It prints them once
+in the plan of a dry run, and once after an installation. It adds nothing to
+the validator.
+
+- The first limit applies to the data of each account. An account with more
+  data than that is still truncated, and the
   record and call budgets can still limit several large writes together. The
   message can therefore still appear.
 - Higher limits cost the validator and the runner more memory and more work.
   Watch `MemoryCurrent` of section 10 against `MemoryMax=`.
 
-Check first that the installed validator has the three options. Use the path
-of your binary. The command prints all three names.
+Check first that the installed validator has the three options, on
+`rino-jito` and on `rino-agave` alike. Use the path of your binary. The
+command prints all three names. A validator that does not know an option
+does not start with it.
 
 ```bash
 agave-validator --help | grep -E -- '--mev-max-(account|record|commit-call)-bytes'
@@ -150,22 +159,46 @@ step 2. Keep the two required ones.
 
 ### Module CPUs
 
-The runner's `--cpu` pins the feed thread, and the installer sets it to the
-first CPU of `AllowedCPUs=`. Two threads of the module take their CPUs from
-`/etc/mev-runner/arb.json`, with `engine_cpu_core` 1 and
-`scan_replica_cpu_core` 2 as defaults. For a CPU outside `AllowedCPUs=` the
-module logs `ignoring cpu core` with
-`outside process allowed CPU affinity mask`.
+The runner's `--cpu` pins the feed thread. Two threads of the module take
+their CPUs from `/etc/mev-runner/arb.json`, with `engine_cpu_core` 1 and
+`scan_replica_cpu_core` 2 as defaults. All three values are logical CPU
+numbers of the operating system from 0 to 1023. For a CPU outside
+`AllowedCPUs=` the module logs `ignoring cpu core` with
+`outside process allowed CPU affinity mask`. This is the same on `rino-jito`
+and on `rino-agave`.
 
-The shipped `--cpu 2` and the default `scan_replica_cpu_core` 2 share one
-CPU. Separate pins need three logical CPUs in `AllowedCPUs=`, one for the
-feed and one for each field. With fewer, let the threads share CPUs or skip
-this tuning. To add CPUs, first reserve ones that the validator and other
-services do not use, then add them to `AllowedCPUs=`, run
-`sudo systemctl daemon-reload` and restart the runner.
+**With the installer.** `install.py` sets all three from the CPU list you
+give it and needs no further step.
+
+- The whole list becomes `AllowedCPUs=`.
+- A CPU from 0 to 1023 is eligible for a pin. The first CPU of the list
+  goes to `--cpu` and must be eligible, so the installer refuses a list
+  that starts above 1023.
+- The next two eligible CPUs go to `engine_cpu_core` and
+  `scan_replica_cpu_core`. The list `14-15,30-31` gives 14, 15 and 30.
+- A later CPU above 1023 stays in `AllowedCPUs=` and is only skipped for
+  these pins.
+- The order of the eligible CPUs in your list decides, and the installer
+  reads no CPU topology. To keep two threads off the two hyperthreads of
+  one core, order the list yourself.
+- With two eligible CPUs the feed thread is pinned to the first, and both
+  module threads share the second. With one, all three threads share it.
+  Sharing works, but the threads then compete for the CPU, so give three
+  eligible CPUs if you can.
+- The plan shows every assignment before you approve it, in a dry run too.
+
+**By hand.** The manual installation leaves `arb.json` as shipped, without
+CPU fields. The shipped `--cpu 2` and the default `scan_replica_cpu_core` 2
+then share one CPU. Separate pins need three logical CPUs in `AllowedCPUs=`,
+one for the feed and one for each field. With fewer, let the threads share
+CPUs or skip this tuning. To add CPUs, first reserve ones that the validator
+and other services do not use, then add them to `AllowedCPUs=`, run
+`sudo systemctl daemon-reload` and restart the runner. The rest of this part
+is for the manual installation and for a later change.
 
 With `AllowedCPUs=2-5` and `--cpu 2`, for example, the shipped file with
-both fields added reads as below.
+both fields added reads as below. The installer writes the same file for the
+list `2-5`.
 
 ```json
 {
@@ -177,7 +210,8 @@ both fields added reads as below.
 ```
 
 The file exists after step 4 of INSTALL.md or after the installer has run.
-Read these rules before you edit it.
+After the installer it already has both CPU fields. Read these rules before
+you edit it.
 
 - Keep every setting that is already in the file, the two metadata settings
   with `false` included.
@@ -234,8 +268,9 @@ RUN_ID="$(systemctl show mev-runner --value -p InvocationID)" && [ -n "$RUN_ID" 
 ```
 
 - A `mev-runner stats:` line appears every 10 s.
-- If you set the CPU fields, `engine thread pinned to core` and
-  `scan replica thread pinned to core` each appear with the CPU you chose,
+- If the CPU fields are set, by the installer or by you,
+  `engine thread pinned to core` and
+  `scan replica thread pinned to core` each appear with the CPU of the field,
   and no line has `ignoring cpu core` or
   `outside process allowed CPU affinity mask`.
 - If you added the three limits, a `validator account limit appears to be`

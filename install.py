@@ -9,6 +9,7 @@ import argparse
 import ctypes
 import grp
 import hashlib
+import json
 import os
 import platform
 import pwd
@@ -44,6 +45,12 @@ UNIT_PATHS = tuple(f"{base}/systemd/system/{name}" for base in ("/etc", "/run", 
                                 "multi-user.target.wants/mev-runner.service"))
 MUST_NOT_EXIST = ("/opt/mev", ETC, TMPFILES, SOCKET_DIR, "/run/mev-runner", "/var/lib/mev-runner") + UNIT_PATHS
 START = ("systemctl", "enable", "--now", "mev-runner.service")
+# The runner and the module pin a thread only to a logical CPU from 0 to this.
+PIN_MAX = 1023
+CPU_KEYS = ("engine_cpu_core", "scan_replica_cpu_core")
+# Optional limits of the validator. They are printed apart from the two required options.
+LIMITS = "--mev-max-account-bytes 1048576 --mev-max-record-bytes 2097152 --mev-max-commit-call-bytes 4194304"
+LIMITS_CHECK = "agave-validator --help | grep -E -- '--mev-max-(account|record|commit-call)-bytes'"
 
 BUILD_TOOLS = ("curl", "cargo", "rustup", "systemctl")
 APPLY_TOOLS = ("sudo", "systemd-tmpfiles", "systemd-analyze", "groupadd", "useradd", "install", "mkdir", "ln",
@@ -227,9 +234,29 @@ def parse_cpus(text, online):
         raise ValueError("Not every CPU of that list is online on this host.")
     if set(cpus) == online:
         raise ValueError("That is every CPU of the host. Leave the validator's CPUs out.")
-    if cpus[0] > 1023:
-        raise ValueError("The first CPU of the list goes to --cpu, and the runner accepts 0 to 1023 there.")
+    if cpus[0] > PIN_MAX:
+        raise ValueError(f"The first CPU of the list goes to --cpu, and the runner accepts 0 to {PIN_MAX} there.")
     return text, cpus[0]
+
+
+def module_cpus(cpus):
+    """Return the CPUs of the module's engine and scan threads and the notes for the plan.
+
+    A CPU from 0 to PIN_MAX is eligible. The feed thread is pinned to the first
+    CPU of the list, the engine to the second eligible one and the scan thread
+    to the third, in input order. With two eligible CPUs the engine and the scan
+    thread share the second, and with one all three share the first.
+    """
+    usable = [c for c in cpus if c <= PIN_MAX][:3]
+    feed, engine, scan = usable[0], usable[min(1, len(usable) - 1)], usable[-1]
+    notes = []
+    if len(usable) == 2:
+        notes.append(f"The list has two eligible CPUs, so the engine and scan threads share CPU {engine}.")
+    if len(usable) == 1:
+        notes.append(f"The list has one eligible CPU, so all three threads share CPU {feed}.")
+    if any(c > PIN_MAX for c in cpus):
+        notes.append(f"CPUs above {PIN_MAX} stay in AllowedCPUs and are only skipped for these three pins.")
+    return engine, scan, notes
 
 
 def parse_memory(text, total_gib):
@@ -278,25 +305,50 @@ def questions():
         if not more:
             break
         paths.append(more)
-    return SimpleNamespace(unit=unit, user=user, wallet=wallet, cpus=cpus, cpu=cpu, gib=gib,
-                           paths=list(dict.fromkeys(paths)))
+    engine, scan, notes = module_cpus(cpu_list(cpus))
+    return SimpleNamespace(unit=unit, user=user, wallet=wallet, cpus=cpus, cpu=cpu, engine=engine, scan=scan,
+                           notes=notes, gib=gib, paths=list(dict.fromkeys(paths)))
+
+
+def limits(a):
+    return f"""Recommended for larger account writes (optional). First check that your validator
+supports the three limits, with the path of your binary. This prints all three names.
+
+    {LIMITS_CHECK}
+
+Only if all three appear, add them after the two required options. An option that the
+validator does not know stops it from starting.
+
+    {LIMITS}
+
+They raise the data copied per account to 1 MiB. A larger account is still truncated, and
+higher limits cost the validator and the runner more memory and work. The runner's share
+counts against its MemoryMax of {a.gib}G. See Larger accounts in OPTIONS.md."""
 
 
 def summary(a, dry):
+    notes = "".join(note + "\n" for note in a.notes)
     say(f"""
 Plan
   validator unit       {a.unit}, account {a.user}
   wallet address       {a.wallet}
-  AllowedCPUs          {a.cpus}, with --cpu {a.cpu}
+  AllowedCPUs          {a.cpus}
+  feed thread          CPU {a.cpu}, set as --cpu
+  engine thread        CPU {a.engine}, set as engine_cpu_core in arb.json
+  scan thread          CPU {a.scan}, set as scan_replica_cpu_core in arb.json
   MemoryMax            {a.gib}G
   hidden from runner   {" ".join(a.paths)}
 
+These three pins use the first eligible logical CPUs of your list, 0 to {PIN_MAX}, in input order.
+{notes}
 The next steps use the network. curl downloads the pinned release archive from
 GitHub, and cargo and rustup fetch the pinned Rust toolchain and the locked crates.""")
     if dry:
         say("This is a dry run. It uses no sudo and installs nothing. It writes only to a temporary\n"
             "directory and to the caches of cargo and rustup. The checks that need sudo are skipped,\n"
-            "so the hidden directories and the runner's access to them are not checked.")
+            "so the hidden directories and the runner's access to them are not checked.\n\n"
+            f"A real install prints the two required validator options with the user id of {RUNNER},\n"
+            "which does not exist yet. The validator is not checked and its binary is not run.\n\n" + limits(a))
     else:
         say(f"Then sudo creates the group {FEED_GROUP}, the user {RUNNER}, /opt/mev, {ETC},\n"
             f"{TMPFILES}, {SOCKET_DIR} and {UNIT}.\n"
@@ -338,6 +390,30 @@ def render_unit(text, a):
         "InaccessiblePaths=/path/to/ledger": ["InaccessiblePaths=" + p for p in a.paths],
         "InaccessiblePaths=/path/to/keys": [],
     })
+
+
+def render_arb(text, a):
+    """Add the two CPU fields to the shipped module configuration and keep every other setting."""
+    def unique(pairs):
+        if len({key for key, _ in pairs}) != len(pairs):
+            raise ValueError("a key is repeated")
+        return dict(pairs)
+
+    def constant(name):
+        raise ValueError(name)
+
+    pins = dict(zip(CPU_KEYS, (a.engine, a.scan)))
+    if not all(type(cpu) is int and 0 <= cpu <= PIN_MAX for cpu in pins.values()):
+        raise Fail(f"A CPU of the module is not a whole number from 0 to {PIN_MAX}. Nothing was installed.")
+    try:
+        conf = json.loads(text, object_pairs_hook=unique, parse_constant=constant)
+        if not isinstance(conf, dict) or set(pins) & set(conf):
+            raise ValueError("not one object without CPU fields")
+        # allow_nan=False also refuses a number too large for a float, such as 1e400.
+        return json.dumps({**conf, **pins}, indent=2, allow_nan=False) + "\n"
+    except (ValueError, RecursionError):
+        raise Fail("The shipped arb.json is not one JSON object without CPU fields. "
+                   "Nothing was installed.") from None
 
 
 def render_env(text, a):
@@ -391,11 +467,12 @@ def build(tmp, a):
 
     unit = staged("mev-runner.service", render_unit(read(os.path.join(root, "systemd/mev-runner.service")), a))
     env_file = staged("mev-runner.env", render_env(read(os.path.join(root, "config/mev-runner.env")), a))
+    arb = staged("arb.json", render_arb(read(os.path.join(root, "config/arb.json")), a))
     conf = staged("mev.conf", f"d {SOCKET_DIR} 0750 {a.user} {FEED_GROUP} -\n")
     files = [(binary, "/opt/mev/bin/mev-runner", "root", "755"),
              (module, "/opt/mev/lib/" + MODULE, "root", "644"),
              (env_file, ETC + "/mev-runner.env", "root", "600"),
-             (os.path.join(root, "config/arb.json"), ETC + "/arb.json", RUNNER, "640"),
+             (arb, ETC + "/arb.json", RUNNER, "640"),
              (conf, TMPFILES, "root", "644"),
              (unit, UNIT, "root", "644")]
     return [(*f, sha256(f[0])) for f in files]
@@ -477,16 +554,18 @@ def partial(done):
             "These steps were completed.\n" + "".join(f"  - {d}\n" for d in done) +
             "Inspect what exists before you go on. Do not run this installer again over it. Continue by\n"
             "hand at the matching step of INSTALL.md, or move aside only what this run created. Never\n"
-            "reuse an account or a group that you did not check. See section 6 of OPTIONS.md.")
+            "reuse an account or a group that you did not check. See section 6 of OPTIONS.md.\n"
+            "If you still need to install arb.json by hand, step 4 installs it as shipped. Then set the\n"
+            "module CPUs of the plan as in Module CPUs of OPTIONS.md.")
 
 
-def report(uid):
+def report(uid, a):
     say(f"""
 The runner is installed and is not running.
 
 Validator configuration is your own step, and this installer never does it.
-Add exactly these two options to the validator's existing arguments, on rino-jito
-and on rino-agave alike.
+Both rino-agave and rino-jito require these two validator options. Add them to the
+validator's existing arguments.
 
     --mev-socket /run/mev/validator.sock --mev-runner-uid {uid}
 
@@ -494,8 +573,12 @@ On rino-jito also remove --bam-url and --bam-direct if present. Save these BAM
 settings first, for a later rollback. The validator refuses to start with the
 feed and a BAM URL, and --bam-direct fails without one.
 Do not set a BAM URL at runtime while the feed is on. rino-agave has neither flag.
-Keep every other argument. Then restart the validator in a restart window by your
-own procedure. See step 3 of INSTALL.md, and step 6 for the start of the runner.
+
+{limits(a)}
+
+Do not enable --mev-inject or any --mev-gate-* option. Keep every other argument.
+Then restart the validator in a restart window by your own procedure. See step 3 of
+INSTALL.md, and step 6 for the start of the runner.
 """)
 
 
@@ -544,7 +627,7 @@ def install(dry):
             uid, blockers = apply(a, files, done)
         except BaseException as e:
             raise Fail((str(e) or "Interrupted.") + partial(done))
-    report(uid)
+    report(uid, a)
     activate(blockers)
 
 

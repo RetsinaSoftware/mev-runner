@@ -67,8 +67,12 @@ and skips the privileged checks of directories and permissions.
 Two things stay separate from the installation.
 
 - **Validator configuration.** The installer never edits or restarts the
-  validator. It prints the two options of step 3 with the runner's user id.
-  Adding them and the restart in a restart window remain yours.
+  validator. It prints the two required options of step 3 with the runner's
+  user id. Apart from them it prints three optional, recommended limits for
+  larger accounts and the check that your validator has them, as in
+  [Larger accounts](OPTIONS.md#larger-accounts). A dry run prints the limits
+  without a user id. Adding options and the restart in a restart window
+  remain yours.
 - **Activation.** It is offered only if `mev-runner` shares no group with
   root or the validator's account and is denied read and enter on every
   hidden directory. Your approval then covers `systemctl daemon-reload` and
@@ -80,11 +84,20 @@ activation was not offered, first correct what the installer listed and pass
 [Security verification](OPTIONS.md#security-verification). Do not start the
 runner before that.
 
-The installer leaves `arb.json` as shipped. To choose the CPUs of the
-module's threads, see [Module CPUs](OPTIONS.md#module-cpus).
+The installer also sets the CPUs of the three pinned threads from your CPU
+list, on either fork. The whole list becomes `AllowedCPUs=`. A CPU from 0 to
+1023 is eligible for a pin. The feed thread takes the first CPU as `--cpu`,
+and the installed `arb.json` gets `engine_cpu_core` with the second eligible
+CPU and `scan_replica_cpu_core` with the third, in the order of your list.
+With two eligible CPUs both module threads share the second, and with one
+all three threads share it. The plan shows every assignment before you
+approve. For details and later changes, see
+[Module CPUs](OPTIONS.md#module-cpus).
 
 If the installer stops part way, it removes nothing and lists what it
-completed. Continue by hand with the matching step below.
+completed. Continue by hand with the matching step below. If you still
+install `arb.json` by hand in step 4, it is the shipped file, so set the
+module CPUs afterwards with [Module CPUs](OPTIONS.md#module-cpus).
 
 ## Manual installation
 
@@ -163,9 +176,10 @@ installer printed. Write that number.
   present. Injection and the gate
   stay off, so add no `--mev-inject` and no `--mev-gate-*` option.
 
-The validator has three optional limits for larger accounts. To add them in
-this same edit, see [Larger accounts](OPTIONS.md#larger-accounts) before the
-restart.
+The validator has three optional, recommended limits for larger accounts.
+The installer prints them apart from the two required options. To add them
+in this same edit, see [Larger accounts](OPTIONS.md#larger-accounts) before
+the restart, and check there that your validator has them.
 
 If you changed a unit file, run `sudo systemctl daemon-reload` before the
 restart. Restart the validator in a restart window by your own procedure.
@@ -229,8 +243,10 @@ sudoedit /etc/systemd/system/mev-runner.service
 
 A missing path in `InaccessiblePaths=` stops the unit from starting.
 
-The module's own threads take their CPUs from `arb.json`. To set them, see
-[Module CPUs](OPTIONS.md#module-cpus) before step 6.
+The module's own threads take their CPUs from `arb.json`. The manual
+installation leaves that file as shipped, without CPU fields. To set them,
+see [Module CPUs](OPTIONS.md#module-cpus) before step 6. After the installer
+they are already set.
 
 ## 6. Start and verify
 
