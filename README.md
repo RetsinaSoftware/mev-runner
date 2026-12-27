@@ -2,18 +2,28 @@
 
 `mev-runner` attaches to the MEV feed of a [rino-jito](https://github.com/RetsinaSoftware/rino-jito)
 or [rino-agave](https://github.com/RetsinaSoftware/rino-agave) validator and
-passes its records to one module, a shared library.
+passes its records to one module, a shared library. It is optional, has a
+version of its own and works with both forks. See the
+[Rino overview](https://github.com/RetsinaSoftware).
 
-> **Install with the Retsina MEV module.** On a host that runs a Rino `v4.5.2`
-> validator, follow [INSTALL.md](INSTALL.md). Everything else is in
-> [OPTIONS.md](OPTIONS.md).
+> **Install with the Retsina MEV module.** On a host that already runs a Rino
+> `v4.5.2` validator as a systemd service under a non-root `User=`, one
+> command in [INSTALL.md](INSTALL.md) builds the runner and installs the module
+> bundled in the first-install archive. The installer never edits or restarts
+> the validator. It starts the runner only if its isolation checks pass and
+> you approve that separately. You enable the feed yourself in
+> [step 3](INSTALL.md#3-validator-options-and-restart). On `rino-jito`, first
+> save and remove `--bam-url` and `--bam-direct` if present. Then on either
+> fork add `--mev-socket` and `--mev-runner-uid` and restart the validator.
+> Everything else is in [OPTIONS.md](OPTIONS.md).
 
 | | |
 | --- | --- |
 | Runner release | `v1.0.0`, a version of its own |
 | Source taken from | [rino-jito](https://github.com/RetsinaSoftware/rino-jito/tree/v4.5.2) `v4.5.2`, unchanged |
 | Control protocol (validator and runner) | `1.6` |
-| Module ABI (runner and module) | `1.2` |
+| Module ABI supported by `mev-runner` | `1.2` |
+| ABI of Retsina MEV module `v1.0.0` | `1.1` |
 | Rust toolchain | `1.99.1`, pinned in `rust-toolchain.toml` |
 | Supported target | 64-bit little-endian Linux with glibc |
 
@@ -62,7 +72,12 @@ it.
   its source archives hold source only.
 - **How it is set up.** [INSTALL.md](INSTALL.md) gives the runner an account
   of its own that cannot log in, and starts the module without a key and with
-  sending switched off.
+  sending and injection switched off.
+- **How it is updated.** For a later compatible module, verify its SHA-256,
+  install it under a new versioned filename, change `MEV_MODULE` and
+  `MEV_MODULE_SHA256` together and restart only the runner. Never overwrite a
+  module file in place. See
+  [Update the module](OPTIONS.md#12-update-the-module).
 - **What it does.** It looks for arbitrage after swaps while the validator
   leads a slot. For a single triggering transaction it selects at most one
   route to build. Inclusion, the position in the block and a profit are not
