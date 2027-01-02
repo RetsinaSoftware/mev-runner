@@ -11,7 +11,7 @@ version of its own and works with both forks. See the
 > 04:01 UTC), were replaced under the same names. The replacement has no upper
 > limit on the profit share. Installed copies do not update by themselves. The
 > [notice](https://github.com/RetsinaSoftware/retsina-mev-module#replacement-of-module-v101)
-> has the SHA-256 of both builds and the place of the first files.
+> lists the SHA-256 of both builds.
 
 > **Install with the Retsina MEV module.** Start in the install guide of
 > your fork. On a host whose validator runs as a systemd service under a

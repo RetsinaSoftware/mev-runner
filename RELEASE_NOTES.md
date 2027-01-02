@@ -8,7 +8,7 @@ The standalone source of `mev-runner`, under a version of its own. The crates
 > 04:01 UTC), were replaced under the same names. The replacement has no upper
 > limit on the profit share. Installed copies do not update by themselves. The
 > [notice](https://github.com/RetsinaSoftware/retsina-mev-module#replacement-of-module-v101)
-> has the SHA-256 of both builds and the place of the first files.
+> lists the SHA-256 of both builds.
 
 | | |
 | --- | --- |
