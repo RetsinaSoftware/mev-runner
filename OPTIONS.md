@@ -1586,6 +1586,16 @@ With active execution, first stop the runner with
 previous module at the restart below, so review
 [Module limits](#module-limits) for it before you run the block.
 
+**Check `arb.json` before restarting, even in feed-only mode.** The backup
+restores only `mev-runner.env`. Check the file named by `MEV_CONFIG` in the
+backup, normally `/etc/mev-runner/arb.json`.
+
+The replacement `v1.0.1` ignores `profit_tip_max_lamports`. Module `v1.0.0`
+and the original `v1.0.1` refuse to start with a value below `50000000`
+lamports, including zero. If the field is absent or already a valid integer
+of at least `50000000`, leave it alone. Otherwise remove the field to use the
+original default of `50000000` lamports. Keep the JSON valid.
+
 ```bash
 MODULE_NAME='^[A-Za-z0-9_][A-Za-z0-9_.-]*\.so$'
 [[ "${NEW:?set it to the file name of the update}" =~ $MODULE_NAME ]] &&
