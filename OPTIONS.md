@@ -1,20 +1,32 @@
-# mev-runner v1.0.0 with the Retsina MEV module v1.0.0, full guide and options
+# mev-runner v1.0.0 with the Retsina MEV module v1.0.1, full guide and options
 
 This page is the advanced reference. The short path is [INSTALL.md](INSTALL.md).
 Start there on a host that already runs a Rino `v4.5.2` validator.
+For module `v1.0.0`, use `INSTALL.md` from its original archive.
 
 From "The full guide" on, this page is the guide of the first-install archive
-of the
-[`v1.0.0` release](https://github.com/RetsinaSoftware/mev-runner/releases/tag/v1.0.0),
-updated online with clarifications for both forks. The archive is unchanged,
-byte for byte, and holds the original guide as `INSTALL.md`.
+with the module `v1.0.1`, an asset of the
+[`v1.0.0` release](https://github.com/RetsinaSoftware/mev-runner/releases/tag/v1.0.0)
+of the runner, with additions for the short path and for stage 2. The runner
+source in that archive is the tag `v1.0.0`, unchanged, and the archive holds
+its own guide as `INSTALL.md`.
 This page also covers the validator build and its replacement with a backup.
-"This archive" below means that unchanged `v1.0.0` archive, and "this guide"
-means this updated page.
+"This archive" below means that archive, and "this guide" means this page.
+
+The archive, `install.py` and the shipped unit start the module without a
+key and with sending off. That is stage 1, feed only, and the sections
+below install it. Stage 2 is optional and comes after stage 1 is verified.
+[Active execution](#stage-2-active-execution) then adds a dedicated
+wallet and one drop-in and restarts only the runner. The validator is
+prepared for both stages in the one restart of section 5.
 
 On a host that already runs the Rino `v4.5.2` build of either fork, skip the
-validator build of section 3 and the binary replacement of section 5. The
-runner build, the options and the restart are still needed. A stock upstream
+validator build of section 3 and the binary replacement of section 5. If it
+already runs with the options of section 5, skip the options and the
+restart too. If the installer already ran, skip the sections that install
+the runner. A prepared host only needs the check of
+[step 3 of INSTALL.md](INSTALL.md#3-verify-validator) and the start. The
+manual path below is for a new installation. A stock upstream
 validator with the same version number is not that build, so skip nothing
 there.
 
@@ -24,6 +36,10 @@ there.
 | Download and digests | [1](#1-download-and-check) |
 | Existing validator, build | [2](#2-look-at-the-existing-validator), [3](#3-build-the-validator-and-the-runner) |
 | Recommended permission audit for the short path | [Security verification](#security-verification) |
+| Stage 2 with wallet and drop-in, return to feed-only | [Active execution](#stage-2-active-execution) |
+| Limits of the module before sending | [Module limits](#module-limits) |
+| Status of a transaction of the module | [Confirm a transaction](#confirm-a-transaction) |
+| Handing voting over to a prepared backup | [Voting handoff](INSTALL.md#voting-handoff) |
 | Optional limits for larger accounts, CPUs of the module | [Optional tuning](#optional-tuning) |
 | Runner account, socket directory, separation checks | [4](#4-runner-account-and-socket-directory) |
 | Validator binary with backup, XDP capabilities, options, restart, rollback | [5](#5-install-the-validator-and-restart-it) |
@@ -31,6 +47,7 @@ there.
 | Settings file and `arb.json` | [7](#7-settings) |
 | Service unit, sandbox, SELinux | [8](#8-service-unit) |
 | Start, verify, monitoring, troubleshooting | [9](#9-start-and-verify), [10](#10-monitoring), [11](#11-troubleshooting) |
+| Memory limit, restart every 3 days | [Memory and planned restart](#memory-and-planned-restart) |
 | Module update and rollback | [12](#12-update-the-module), [13](#13-roll-back-the-module) |
 | Runner update and rollback, back out | [14](#14-update-or-roll-back-the-runner), [15](#15-back-out) |
 
@@ -39,9 +56,14 @@ there.
 | `--mev-socket`, `--mev-runner-uid` | the validator's arguments | [section 5](#5-install-the-validator-and-restart-it), [Validator options](docs/mev/OPERATOR.md#validator-options) |
 | `--mev-max-account-bytes`, `--mev-max-record-bytes`, `--mev-max-commit-call-bytes` | the validator's arguments, optional | [Larger accounts](#larger-accounts), [Validator options](docs/mev/OPERATOR.md#validator-options) |
 | `engine_cpu_core`, `scan_replica_cpu_core` | `/etc/mev-runner/arb.json`, set by the installer, optional by hand | [Module CPUs](#module-cpus) |
-| `--mev-inject`, `--mev-gate-*` | unused in this setup | [Validator options](docs/mev/OPERATOR.md#validator-options) |
+| `--mev-inject` | the validator's arguments, added in section 5 for both stages | [section 5](#5-install-the-validator-and-restart-it), [Validator options](docs/mev/OPERATOR.md#validator-options) |
+| `--full-rpc-api`, `--private-rpc`, `--rpc-bind-address`, `--rpc-port` | the validator's arguments, loopback only | [section 5](#5-install-the-validator-and-restart-it) |
+| `--mev-gate-*` | unused in this setup | [Validator options](docs/mev/OPERATOR.md#validator-options) |
+| `wallet_keypair`, `live_send`, `inject_enabled` | `/etc/systemd/system/mev-runner.service.d/active.conf`, for active execution | [Active execution](#stage-2-active-execution) |
+| `max_tip_lamports`, `max_send_per_slot`, `max_cumulative_loss_lamports` | `/etc/mev-runner/arb.json` | [Module limits](#module-limits) |
+| `send_offwindow_via_jito_bundle`, `jito_auth_uuid`, `harmonic_bundle_enabled`, `harmonic_auth_keypair_path` | `/etc/mev-runner/arb.json`, optional for active execution | [Off-window bundles](#off-window-bundles) |
 | `--xdp-zero-copy`, `--no-xdp` and file capabilities | the validator's arguments and binary | [section 5](#5-install-the-validator-and-restart-it) |
-| `MEV_SOCKET`, `MEV_MODULE`, `MEV_MODULE_SHA256`, `MEV_WALLET`, `MEV_CONFIG`, `MEV_RPC` | `/etc/mev-runner/mev-runner.env` | [section 7](#7-settings) |
+| `MEV_SOCKET`, `MEV_MODULE`, `MEV_MODULE_SHA256`, `MEV_CONFIG`, `MEV_RPC` | `/etc/mev-runner/mev-runner.env` | [section 7](#7-settings) |
 | `MEV_RUNNER_ARGS`, for example `--cpu` | `/etc/mev-runner/mev-runner.env` | [Runner options](docs/mev/OPERATOR.md#runner-options) |
 | Module configuration | `/etc/mev-runner/arb.json` | [section 7](#7-settings) |
 | `After=`, `AllowedCPUs=`, `MemoryMax=`, `InaccessiblePaths=` | `/etc/systemd/system/mev-runner.service` | [section 8](#8-service-unit), [Run it as a service](docs/mev/OPERATOR.md#run-it-as-a-service) |
@@ -50,10 +72,12 @@ there.
 ## Security verification
 
 This audit belongs to the short path of [INSTALL.md](INSTALL.md), not to the
-archive's guide. It is recommended before the first start of the service. It
-is required before a direct run of the runner outside systemd, such as
+archive's guide. It is recommended before the first start of a feed-only
+service and required before
+[Active execution](#stage-2-active-execution). It
+is also required before a direct run of the runner outside systemd, such as
 [Check that the module loads](#check-that-the-module-loads), which has no
-sandbox. In both cases Unix permissions must still keep the ledger and the
+sandbox. In every case Unix permissions must still keep the ledger and the
 keys private.
 
 Use Bash, in any shell after step 2. Set the validator's unit and the value of
@@ -88,6 +112,406 @@ no access for others, for example mode 0700 for a directory and 0600 for a key
 file, then run the checks again. The `InaccessiblePaths=` lines of the service
 unit are a second barrier and do not replace this one.
 
+The wallet file of [Active execution](#stage-2-active-execution) is no
+validator key. It is the one key file the runner's account reads, and it
+stays apart from the paths checked here. Never list its directory in
+`InaccessiblePaths=`.
+
+## Stage 2, active execution
+
+Stage 2 is optional. Do it only after stage 1 passed
+[step 6 of INSTALL.md](INSTALL.md#6-start-and-verify). It changes only the
+runner. Never run the installer again for it, and the validator is not
+restarted.
+
+- **Real funds.** The module signs with a wallet and sends transactions
+  over the network to other leaders, so real trades can happen before this
+  validator votes. Once `inject_enabled=1` is set, it can also submit them
+  directly in the validator's own leader slots, which the validator allows
+  with `--mev-inject`. Each can cost
+  [fees](https://solana.com/docs/core/fees), a trade can lose funds, and
+  inclusion and a profit are not guaranteed.
+- **Profit share.** The module pays 5% of the profit of each successful
+  trade, at most 0.05 SOL per transaction, to Retsina Software. This is built
+  in and cannot be turned off. This share applies to all versions of the
+  Retsina MEV module.
+- **You supply** a dedicated wallet that you fund yourself with normal SOL
+  for fees, tips and account rent and with wrapped SOL (WSOL) or USDC for
+  trades, as a keypair file apart from every validator key, your decision on
+  the [Module limits](#module-limits), and a host that can reach the TPU
+  ports of other leaders over QUIC. No address is set anywhere. The module
+  also contacts Jito over HTTPS, see [Off-window bundles](#off-window-bundles).
+- **One drop-in sets** `wallet_keypair`, `live_send=1` and
+  `inject_enabled=0` for the first start. Sending outside your own leader
+  slots is the module's default, with `leader_slot_only` as `false` and
+  `executed_transaction_offwindow_sends_enabled` as `true`. The shipped
+  `arb.json` changes neither. The gate stays off.
+- **A local socket opens** at `/tmp/jupiter-arb-submit.sock`, and a file
+  already at that path is deleted. While live sending is allowed, the module
+  forwards signed transactions that it gets there. It does not sign them with
+  your wallet. With the shipped unit `/tmp` is private, so only the service
+  itself and root can reach the socket. Without that unit it is in the host's
+  `/tmp`, where the runner's account and root can send to it, and other
+  accounts too if the umask gives them write access. It cannot be switched
+  off in stage 2. With the shipped unit, leave it where it is. Without that
+  unit, set the environment variable `JUPITER_ARB_SUBMIT_SOCKET_PATH` of the
+  runner to a new file name in an existing directory that belongs to the
+  runner's account and has mode 0700. If the module cannot create the socket,
+  it does not trade, and the journal has `the engine did not start`. Feed only
+  does not open it.
+
+### Simulation without sending
+
+Feed only stays the default. These three modes are different.
+
+- The installer's `--dry-run` only checks the installation. It starts no
+  runner and tests no trade.
+- Feed only, with `live_send=0`, opens no wallet, signs nothing and sends
+  nothing. It verifies that the feed arrives, not a trade simulation.
+- A simulation with the wallet needs the full stage 2 setup with
+  `live_send=1`. It sends real transactions unless `arb.json` stops them.
+
+For a simulation that sends nothing, set both of these fields in
+`/etc/mev-runner/arb.json` before the first start with the drop-in.
+
+- `"dry_run": true`
+- `"arbn_live_enabled": false`, or `"arbn_dry_run_bundles": true` in its place
+
+**`"dry_run": true` alone is not enough.** It does not stop the separate
+graph-scan sender if that one is enabled. The two `arbn_` fields concern
+only the graph scan, so neither stops the other senders. Both `dry_run` and
+`arbn_live_enabled` are `false` by default, and the shipped file sets
+neither. Stage 2 therefore sends unless you change this.
+
+1. Stop and disable the runner as below before you edit.
+2. Merge the fields into the existing `arb.json`. Never replace the file.
+   Use the backup and the syntax check of [Module CPUs](#module-cpus), and
+   leave the CPU fields as they are.
+3. Before any start, read the file. Each field must appear once at the top
+   level with the value above. The syntax check does not find a repeated key.
+
+The startup line shows `live_send=true` in a simulation too and does not
+show these fields, so it cannot prove that nothing is sent. With the drop-in
+in place, a `dry_run` that is `false` or missing allows real sending. To end
+a simulation safely, [return to feed-only](#stop-and-return-to-feed-only).
+A changed wallet keypair needs a restart of the runner. Do not rely on a
+reload of `arb.json` for it.
+
+### Set up stage 2
+
+The setup ends with [Verify stage 2](#verify-stage-2). The last part,
+[Stop and return to feed-only](#stop-and-return-to-feed-only), is for later
+and for an emergency.
+
+**Before you begin.** Every check of stage 1 passed, with
+`host_inject_enabled=true` and the two discovery checks of
+[section 5](#5-install-the-validator-and-restart-it). Every blocker the
+installer listed is corrected, and
+[Security verification](#security-verification) passes. Check
+that no other live runner uses this wallet, the one on the primary
+included. Stop and
+disable the runner of stage 1, so that nothing starts it during the edits.
+Do the same before every later change of this section.
+
+```bash
+sudo systemctl disable --now mev-runner
+```
+
+**Limits.** Review [Module limits](#module-limits) now, before
+the wallet and the drop-in. To help limit fees on failed trades, also see
+[Off-window bundles](#off-window-bundles).
+
+**Wallet.** Use a new Solana keypair that serves only this module, in the
+JSON file format of `solana-keygen`. Never use the validator's identity, its
+vote key or an authority of its accounts. Fund it only with what you accept
+to lose. The module trades with the wrapped SOL (WSOL) or USDC in the
+wallet's own associated token accounts and does not wrap SOL for you. With
+neither token it cannot trade. To trade from SOL, keep more than 0.022 WSOL
+there. Keep normal SOL as well for fees, tips and account rent. The module
+takes its address from this file. No address is set in the settings file, the
+unit or the drop-in. Keep a safe copy of the keypair away from this host.
+Without it, all funds in the wallet are lost.
+
+Bring the keypair file to the host by your own secure procedure and never
+print it. Set `WALLET_FILE` to the absolute path where that procedure put
+it. The path below is a placeholder.
+
+```bash
+WALLET_FILE=/path/to/trading-keypair.json
+```
+
+If you want to trade from SOL and the wallet has no WSOL yet,
+[wrap SOL](#wrap-sol) now, while you still have this copy of the file.
+
+```bash
+[[ "${WALLET_FILE:?}" = /* ]] && sudo test -f "$WALLET_FILE" && sudo test ! -L "$WALLET_FILE" &&
+    sudo test ! -L /etc/mev-runner/keys &&
+    sudo install -d -o root -g mev-runner -m 0750 /etc/mev-runner/keys &&
+    sudo test ! -e /etc/mev-runner/keys/wallet.json && sudo test ! -L /etc/mev-runner/keys/wallet.json &&
+    sudo install -T -o mev-runner -g mev-runner -m 0400 -- "$WALLET_FILE" /etc/mev-runner/keys/wallet.json &&
+    sudo stat -c '%U %G %a %F' /etc/mev-runner/keys /etc/mev-runner/keys/wallet.json
+```
+
+It prints `root mev-runner 750 directory` and
+`mev-runner mev-runner 400 regular file`. The block stops at a source that
+is a symbolic link and writes over nothing that exists. The module accepts
+mode 0400 or 0600 and refuses a symbolic link or a file of another owner.
+This guide uses 0400. Set no extended ACL on the file or its directory.
+Keep the directory out of `InaccessiblePaths=` and apart from every
+directory with a validator key. Then remove the other copy on this host by
+your procedure.
+
+**Drop-in.** One file replaces the command of the shipped unit. Its three
+settings go only here. The unit and the settings file stay as they are, and
+`arb.json` keeps your reviewed limits and any simulation fields.
+
+```bash
+sudo install -d -o root -g root -m 0755 /etc/systemd/system/mev-runner.service.d &&
+    sudoedit /etc/systemd/system/mev-runner.service.d/active.conf
+```
+
+```ini
+[Service]
+ExecStart=
+ExecStart=/opt/mev/bin/mev-runner --socket ${MEV_SOCKET} --module ${MEV_MODULE} --module-sha256 ${MEV_MODULE_SHA256} --set config=${MEV_CONFIG} --set rpc=${MEV_RPC} $MEV_RUNNER_ARGS --set wallet_keypair=/etc/mev-runner/keys/wallet.json --set live_send=1 --set inject_enabled=0
+```
+
+Set `inject_enabled=1` only after the first confirmed successful landing on
+chain, in step 4 of the
+[First-time setup check](INSTALL.md#first-time-setup-check).
+
+The empty `ExecStart=` clears the shipped command. The second line is that
+command on one line, with its last two settings replaced by these three.
+The digest, the CPU and the sandbox of the unit stay in force.
+
+```bash
+sudo systemctl daemon-reload && systemctl show mev-runner -p ExecStart --no-pager
+```
+
+The `argv[]` it prints ends with the three settings, for the first start with
+`inject_enabled=0`. At the first live start the module creates one small
+account for the wallet, as "Trading account" in the
+[First-time setup check](INSTALL.md#first-time-setup-check) explains. On a
+first setup, set the `arb.json` fields of step 1 of that check before this
+start. Then enable and start the runner alone.
+
+```bash
+sudo systemctl enable --now mev-runner && systemctl status mev-runner --no-pager
+```
+
+### Verify stage 2
+
+Check the running process and the journal of its current start.
+
+```bash
+tr '\0' ' ' < "/proc/$(systemctl show mev-runner -p MainPID --value)/cmdline"; echo
+RUN_ID="$(systemctl show mev-runner --value -p InvocationID)" && [ -n "$RUN_ID" ] &&
+    sudo journalctl _SYSTEMD_INVOCATION_ID="$RUN_ID" --no-pager | grep -E 'SENDING_BUILT|max_tip_lamports'
+```
+
+These checks show three different things.
+
+- **Ready.** The command line ends with the three settings of the drop-in,
+  with `inject_enabled=0` until step 4 of the
+  [First-time setup check](INSTALL.md#first-time-setup-check).
+  The startup line has `SENDING_BUILT=true`, `live_send=true` and
+  `host_inject_enabled=true`, and the journal shows `max_tip_lamports`,
+  `max_send_per_slot` and `max_cumulative_loss_lamports` as you chose them.
+  `host_inject_enabled=true` means that the validator allows injection. It
+  is `true` with `inject_enabled=0` as well.
+- **Built.** A line with `arb_tx_constructed` in
+  `/var/lib/mev-runner/module-events.log` names a transaction of the module
+  as `arb_signature=`. It shows a candidate and no result.
+- **Confirmed.** Only the status of that signature on the cluster shows
+  what happened. See [Confirm a transaction](#confirm-a-transaction).
+
+Without a confirmed transaction, off-leader execution remains unverified. A
+quiet market may produce no eligible trade. `injectReceived` and
+`injectExecuted` of `mevStatus` count local injection only. No increase is
+expected with `inject_enabled=0`. With `inject_enabled=1` they do not rise
+outside the validator's own leader slots, so no increase is expected on a
+standby without stake.
+
+### Wrap SOL
+
+Wrap SOL only if you want to trade from SOL. This needs the standard
+[`spl-token`](https://www.solana-program.com/docs/token#setup) command line
+tool and a user who can read the keypair file. Set `WALLET_FILE` as under
+"Wallet" above, in the same shell. Set `AMOUNT` to the SOL you want to wrap.
+The wallet must hold more normal SOL than that, for fees, tips and account
+rent. The value below is an example.
+
+```bash
+AMOUNT=0.1
+```
+
+```bash
+spl-token wrap --url mainnet-beta --fee-payer "${WALLET_FILE:?}" "${AMOUNT:?}" "$WALLET_FILE"
+```
+
+It moves real SOL into the trading wallet's own associated token account and
+prints the address of that account. The WSOL balance is a little lower than
+the amount, because the account keeps a small part as rent.
+
+The command creates the account and stops with `Account already exists` if
+there is one. To add more later, send normal SOL to the address of that
+account and sync it. Any wallet can pay the fee of the sync, so this does not
+need the trading key.
+
+```bash
+WSOL_ACCOUNT=address-of-that-account
+FEE_PAYER=/path/to/another-keypair.json
+```
+
+```bash
+spl-token sync-native --url mainnet-beta --fee-payer "${FEE_PAYER:?}" --address "${WSOL_ACCOUNT:?}"
+```
+
+To turn all of it back into normal SOL, stop the runner. Set `WALLET_FILE` to
+a copy of the keypair you can read and `WSOL_ACCOUNT` as above. The command
+closes the account.
+
+```bash
+spl-token unwrap --url mainnet-beta --fee-payer "${WALLET_FILE:?}" --owner "$WALLET_FILE" "${WSOL_ACCOUNT:?}"
+```
+
+### Stop and return to feed-only
+
+This stops the module, so that it submits nothing further, and keeps it off
+after a reboot. A transaction that was already submitted cannot be
+recalled. Removing `--mev-inject` from the validator does not stop the
+module's network sends.
+
+```bash
+sudo systemctl disable --now mev-runner
+```
+
+To run feed-only again, keep the runner disabled while you change it.
+
+```bash
+sudo rm /etc/systemd/system/mev-runner.service.d/active.conf &&
+    sudo systemctl daemon-reload && systemctl show mev-runner -p ExecStart --no-pager
+```
+
+The `argv[]` now ends with `--set live_send=0 --set inject_enabled=0`.
+Remove the wallet file from this host by your own procedure, or secure it
+elsewhere. Only then start the runner with
+`sudo systemctl enable --now mev-runner` and check it as in
+[step 6 of INSTALL.md](INSTALL.md#6-start-and-verify). Leave
+the validator's options as they are, so that it stays ready for stage 2.
+The handoff of voting is in [Voting handoff](INSTALL.md#voting-handoff).
+
+## Module limits
+
+Review these before stage 2, when the module sends for the first time, and again before
+the start of every other module version. The module has three limits for
+its sending, each a positive integer field at the top level of
+`/etc/mev-runner/arb.json`.
+
+| Field | Built into module `v1.0.1` | Limits |
+| --- | --- | --- |
+| `max_tip_lamports` | `1000000` | the tip of one transaction, in lamports |
+| `max_send_per_slot` | `4` | the sends in one slot |
+| `max_cumulative_loss_lamports` | `10000000` | the cumulative loss that the module reports, in lamports |
+
+- A field that is missing has the built-in value. These are the defaults of
+  module `v1.0.1` and no recommendation. A `--set` on the runner's command
+  line takes precedence over the file.
+- The loss guard counts the losses that the module reports, in memory. The
+  count starts again at zero with every start of the runner. It is no cap
+  on what the wallet can lose.
+- The module logs the values in force at its start. After the start, read
+  them in the journal of the current start with the second command of
+  [step 6 of INSTALL.md](INSTALL.md#6-start-and-verify), and compare them
+  with what you chose.
+- The values are your decision. Fees are described in the
+  [Solana documentation](https://solana.com/docs/core/fees).
+
+Set the fields before stage 2, while the runner is stopped and disabled as
+[Active execution](#stage-2-active-execution) asks. In stage 1 the module
+sends nothing, so they have no effect there. For a later change in stage 2,
+stop the runner with `sudo systemctl stop mev-runner` before the edit. Edit
+`arb.json` with the backup and the syntax check of
+[Module CPUs](#module-cpus), keep every setting already in the file, and
+only then start the runner with `sudo systemctl start mev-runner`.
+
+### Off-window bundles
+
+Off-window means outside your validator's own leader slots. Before live
+off-window sending, we recommend a
+[Jito Block Engine auth UUID](https://docs.jito.wtf/lowlatencytxnsend/) and
+[Harmonic searcher access](https://docs.harmonic.gg/searchers/harmonic-bundles).
+When a block engine drops a bundle before it reaches the chain, you avoid
+paying fees on that attempt. Both services are optional. Feed-only mode needs
+neither.
+
+With the runner stopped, edit `arb.json` as described above.
+
+| Field | Set it to |
+| --- | --- |
+| `send_offwindow_via_jito_bundle` | `true` to send eligible trades as bundles |
+| `jito_auth_uuid` | your own Jito UUID. Keep it private |
+| `harmonic_bundle_enabled` | `true` to add Harmonic |
+| `harmonic_auth_keypair_path` | the path of a separate keypair that Harmonic approved, never the trading wallet or a validator key. A regular file owned by `mev-runner` with mode 0400, no symbolic link |
+
+- Both routing switches default to `false`. Adding credentials alone leaves
+  routing unchanged. With both switches on, each engine can receive its own
+  version of the trade.
+- In stage 2, also in a simulation, the module asks the public Jito block
+  engine for its tip accounts about every 30 seconds, even with both switches
+  `false`. It connects to `mainnet.block-engine.jito.wtf` over HTTPS, port
+  443. The request holds no data of yours, except `jito_auth_uuid` if you set
+  it, but Jito sees your host's address. Feed only makes no such connection.
+- Jito tips and Harmonic priority fees still apply. For single-transaction
+  and non-atomic flow, Harmonic's revert protection requires a high success
+  rate. A failed transaction that lands can still pay its priority fee.
+- Trades sent directly to a leader's TPU can still pay fees when they fail.
+  No saving is guaranteed.
+
+## Confirm a transaction
+
+In stage 2, being ready to send, building a transaction and having it
+confirmed are three separate facts.
+
+The module's event log names each transaction it builds. Watch for new
+entries of the current run, and end the command with Ctrl-C.
+
+```bash
+sudo tail -n 0 -F /var/lib/mev-runner/module-events.log | grep --line-buffered arb_tx_constructed
+```
+
+Such a line has `arb_signature=`, `send_path=` and `signer=`.
+
+- `signer=` must be the public address of your dedicated wallet.
+- `send_path=` names the path the module chose. `send_path=tpu` is the
+  network path to a leader.
+- `arb_signature=` is the signature of the module's own transaction. The
+  transaction that triggered it has another signature.
+
+The line shows a candidate. It is no confirmation that the transaction
+reached a leader or landed.
+
+Ask an RPC of the same cluster that you trust for the status of that
+signature. The loopback RPC of this validator answers for recent
+signatures. Set `SIG` to the value of `arb_signature=`.
+
+```bash
+curl -s -X POST -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"getSignatureStatuses","params":[["'"${SIG:?}"'"]]}' http://127.0.0.1:8899
+```
+
+- A `confirmationStatus` of `confirmed` or `finalized` with `err` as `null`
+  means that the transaction landed and succeeded.
+- An `err` that is not `null` means that it landed and failed. A fee can
+  still be charged.
+- A `null` in place of the status, or a status of `processed`, is
+  inconclusive for a recent signature. Ask again a little later.
+
+The request is described in the
+[Solana documentation](https://solana.com/docs/rpc/http/getsignaturestatuses).
+Without a confirmed transaction, off-leader execution remains unverified. A
+quiet market may produce no eligible trade, so an empty event log is
+inconclusive as well. Nothing here guarantees a transaction or a profit.
+
 ## Optional tuning
 
 Both parts are optional, and the installation works without them. The
@@ -107,7 +531,7 @@ account holds more data than the validator copies into the feed, for example
 | `--mev-max-commit-call-bytes` | `4194304` | budget of one commit call, 4 MiB |
 
 These are the recommended values. `install.py` prints them, apart from the
-two required options and together with the check below. It prints them once
+required options and together with the check below. It prints them once
 in the plan of a dry run, and once after an installation. It adds nothing to
 the validator.
 
@@ -128,19 +552,21 @@ agave-validator --help | grep -E -- '--mev-max-(account|record|commit-call)-byte
 ```
 
 Add them after the two required options, in the same file. Here 987 again
-stands for the user id of `mev-runner`.
+stands for the user id of `mev-runner`. The line shows the feed options
+alone. Keep `--mev-inject` and the RPC options of section 5 in the
+arguments as well.
 
 ```text
 --mev-socket /run/mev/validator.sock --mev-runner-uid 987 --mev-max-account-bytes 1048576 --mev-max-record-bytes 2097152 --mev-max-commit-call-bytes 4194304
 ```
 
-Every rule of section 5 still applies. Keep all other arguments, add no
-`--mev-inject` and no `--mev-gate-*` option, and on `rino-jito` leave
-`--bam-url` and `--bam-direct` out.
+Every rule of section 5 still applies. Keep all other arguments,
+`--mev-inject` included if you set it, add no `--mev-gate-*` option, and on
+`rino-jito` leave `--bam-url` and `--bam-direct` out.
 
-On a first install, add the three options in the same edit as the two
-required ones and continue in [INSTALL.md](INSTALL.md). The runner is
-started there.
+On a first install, add the three options in the same edit as the other
+validator options, before the one restart of your fork's guide. Then
+continue in [INSTALL.md](INSTALL.md). The runner is started there.
 
 With a runner that is already installed, do the following in a restart
 window.
@@ -150,12 +576,13 @@ window.
    unit file changed.
 3. Restart the validator by your own procedure.
 4. Wait until the socket and RPC checks of **Verify** in section 5 pass. Its
-   second command prints the two required options and the three limits.
+   second command prints every `--mev-*` option you set, the three limits
+   included.
 5. Start the runner with `sudo systemctl start mev-runner`, then
    [check the current run](#check-the-current-run).
 
 To undo this, follow the same five steps and remove the three options in
-step 2. Keep the two required ones.
+step 2. Keep the two required ones and the other options of section 5.
 
 ### Module CPUs
 
@@ -289,13 +716,17 @@ It holds the source of the runner, the module as a binary, a service unit and
 example settings. You download one file and check one digest. No module file
 is downloaded separately.
 
-The setup of this guide gives the module no key. The service starts it with
-sending switched off, and nothing in this guide asks for a key file.
+The archive gives the module no key and no address, and its service unit
+starts the module with sending switched off. Sections 1 to 9 install, start and verify that
+state, which is stage 1. Stage 2 is optional. Do
+[Active execution](#stage-2-active-execution) only after the checks of
+section 9 pass. That part adds a dedicated wallet and a drop-in, and it is
+the only one that asks for a key file.
 
 | In this archive | What it is |
 | --- | --- |
 | `mev-runner/` | source of [mev-runner](https://github.com/RetsinaSoftware/mev-runner/releases/tag/v1.0.0) `v1.0.0`, unchanged, with its own [README](https://github.com/RetsinaSoftware/mev-runner/blob/v1.0.0/README.md), here `mev-runner/README.md` |
-| `module/libretsina_mev_module-v1.0.0-x86_64-linux-gnu.so` | the Retsina MEV module `v1.0.0`, a binary |
+| `module/libretsina_mev_module-v1.0.1-x86_64-linux-gnu.so` | the Retsina MEV module `v1.0.1`, a binary |
 | `module/SHA256SUMS` | the SHA-256 of that file |
 | `systemd/mev-runner.service` | the service unit for the runner |
 | `config/mev-runner.env` | the settings file of that unit |
@@ -304,7 +735,7 @@ sending switched off, and nothing in this guide asks for a key file.
 | | |
 | --- | --- |
 | Runner | `mev-runner` `v1.0.0`, module ABI `1.2`, Rust `1.99.1` |
-| Module | `v1.0.0`, module ABI `1.1`, a version of its own that does not follow the runner's |
+| Module | `v1.0.1`, a version of its own that does not follow the runner's. Its release notes state its module ABI, which must have major `1` and a minor of `2` or lower |
 | Validator, Jito line | [rino-jito](https://github.com/RetsinaSoftware/rino-jito/tree/v4.5.2) `v4.5.2` |
 | Validator, Agave line | [rino-agave](https://github.com/RetsinaSoftware/rino-agave/tree/v4.5.2) `v4.5.2` |
 | Control protocol of both validators and the runner | `1.6` |
@@ -323,9 +754,11 @@ license for it.
   that it subscribes to. That can include transactions executed as leader
   before the block is public. It can also reach whatever the runner's account
   can reach. This is why the runner gets an account of its own that cannot
-  read the ledger or any validator key.
+  read the ledger or any validator key. With active execution the module
+  also signs with its dedicated wallet and can spend what that wallet holds.
 - **Nothing here changes your validator's identity, vote account, cluster,
-  ledger, account or service.** You add two options, and you replace the
+  ledger, account or service.** You add the options of section 5, and you
+  replace the
   validator binary only if it is not the Rino `v4.5.2` build yet. Every other
   argument stays as it is, except the BAM flags of `rino-jito` below.
 - **On `rino-jito` the feed and BAM exclude each other.** A validator
@@ -336,16 +769,21 @@ license for it.
   reads programs from the validator's own RPC at `127.0.0.1`. Before you
   begin, the validator must already answer `getVersion` and `getAccountInfo`
   there. This guide assumes port 8899. Do not open the RPC to other hosts for
-  this setup. With sending off, as here, the module submits no transactions
-  through it.
-- **The validator is restarted once**, in section 5, in a restart window and
-  by your own procedure.
-- **What was checked.** The module was started without keys, as in this
-  guide, on an isolated host with a synthetic feed. Nothing about the
-  resources of a production validator follows from that. The memory limit and
-  the CPU list of the service unit are illustrations that you must tailor.
-- **Never print a key.** No command here reads the content of a key file, and
-  none should be added.
+  this setup. With sending off, as shipped, the module submits no
+  transactions. Section 5 adds the full RPC API on loopback, which stage 2
+  uses to find other leaders.
+- **The validator is restarted at most once**, in section 5 or in your
+  fork's install guide, in a restart window and by your own procedure. A
+  validator that already runs with the options of section 5 is not
+  restarted again.
+- **Size it for your host.** The CPU list of the service unit is an
+  illustration, not a sizing. Tailor it to your host and measure it under
+  your own load. The runner needs 24 GiB of memory free beside the validator
+  and a planned restart every 3 days, as in
+  [Memory and planned restart](#memory-and-planned-restart).
+- **Never print a key.** No command here prints the content of a key file,
+  and none should be added. With active execution the module itself reads
+  the wallet file to sign.
 
 ### Requirements of the host
 
@@ -387,10 +825,10 @@ states its SHA-256. Read the digest on the page and set `BUNDLE_SHA256` to
 it. Do not take it from a file that came with the archive.
 
 ```bash
-curl -fLO https://github.com/RetsinaSoftware/mev-runner/releases/download/v1.0.0/mev-runner-v1.0.0-with-module-v1.0.0-x86_64-linux-gnu.tar.gz
-echo "${BUNDLE_SHA256:?set it to the published digest of the archive}  mev-runner-v1.0.0-with-module-v1.0.0-x86_64-linux-gnu.tar.gz" | sha256sum --check --strict &&
-    tar -xzf mev-runner-v1.0.0-with-module-v1.0.0-x86_64-linux-gnu.tar.gz &&
-    cd mev-runner-v1.0.0-with-module-v1.0.0-x86_64-linux-gnu &&
+curl -fLO https://github.com/RetsinaSoftware/mev-runner/releases/download/v1.0.0/mev-runner-v1.0.0-with-module-v1.0.1-x86_64-linux-gnu.tar.gz
+echo "${BUNDLE_SHA256:?set it to the published digest of the archive}  mev-runner-v1.0.0-with-module-v1.0.1-x86_64-linux-gnu.tar.gz" | sha256sum --check --strict &&
+    tar -xzf mev-runner-v1.0.0-with-module-v1.0.1-x86_64-linux-gnu.tar.gz &&
+    cd mev-runner-v1.0.0-with-module-v1.0.1-x86_64-linux-gnu &&
     (cd module && sha256sum --check --strict SHA256SUMS)
 ```
 
@@ -400,7 +838,7 @@ the module needs no download and no digest of its own for this installation.
 The links of this guide to the runner's pages go to the tag `v1.0.0`
 on GitHub. The same files are in this archive under `mev-runner/`.
 
-All later commands are run in the directory `mev-runner-v1.0.0-with-module-v1.0.0-x86_64-linux-gnu`, in one shell,
+All later commands are run in the directory `mev-runner-v1.0.0-with-module-v1.0.1-x86_64-linux-gnu`, in one shell,
 unless a step says otherwise.
 
 ## 2. Look at the existing validator
@@ -556,24 +994,39 @@ getcap "$VALIDATOR_BIN.new"
 sudo test -s "$VALIDATOR_BIN.new" && sudo mv -T -- "$VALIDATOR_BIN.new" "$VALIDATOR_BIN"
 ```
 
-**Options.** Add these two options to the validator's existing arguments, in
+**Options.** Add these options to the validator's existing arguments, in
 the file where they are today, which is the unit or the start script that
 section 2 showed. Here 987 stands for the runner uid that section 4 printed.
 Write that number.
 
 ```text
---mev-socket /run/mev/validator.sock --mev-runner-uid 987
+--mev-socket /run/mev/validator.sock --mev-runner-uid 987 --mev-inject
 ```
 
+- The first two are required and turn on the feed. `--mev-inject` lets the
+  validator accept signed transactions from the runner's user id in its own
+  leader slots. Adding it now prepares stage 2 without another validator
+  restart. The shipped runner of stage 1 sends nothing.
+- Stage 2 also needs `--full-rpc-api`, `--private-rpc`,
+  `--rpc-bind-address 127.0.0.1` and `--rpc-port 8899` among the arguments.
+  Add only what is missing and repeat no option. `--private-rpc` conflicts
+  with `--public-rpc-address`. If the RPC is published or bound for other
+  hosts today, settle that first, since the full API must never be
+  reachable from another host. Check the capacity of the host for it too.
+- With a new binary from **Back up and install**, the binary and all these
+  options take effect in the one restart below. A stock validator needs no
+  restart of its own between stock and Rino.
+- A strict feed-only setup can leave out `--mev-inject` and
+  `--full-rpc-api`. It then needs another validator restart before stage 2.
 - Do not rewrite the command line. Keep the identity, the vote account, the
   entrypoints, the ledger and every other argument exactly as they are,
   apart from the BAM flags of `rino-jito` below.
 - The validator accepts a runner of that numeric user id and of no other.
-- Do not add `--mev-inject` or any `--mev-gate-*` option. This setup does not
-  use them and they stay off.
+- Do not add any `--mev-gate-*` option. This setup does not use the gate,
+  and it stays off.
 - On `rino-jito`, remove `--bam-url` and `--bam-direct` if present, and note
-  them for a later rollback. The validator refuses to start with the feed and
-  a BAM URL, and `--bam-direct` fails without a URL. Do not set a BAM URL at
+  them for a later rollback. The validator refuses to start with the feed or
+  `--mev-inject` and a BAM URL, and `--bam-direct` fails without a URL. Do not set a BAM URL at
   runtime while the feed is on. `rino-agave` has neither flag.
 - The validator's own RPC must listen on the loopback interface and answer
   `getVersion` and `getAccountInfo`, since the
@@ -590,9 +1043,12 @@ That does not restart anything.
 sudo systemctl daemon-reload
 ```
 
-**Restart.** Restart the validator in a restart window, by your own
-maintenance procedure. On a node with a standby, follow your failover
-procedure first.
+**Restart.** This is the only validator restart of the setup. Skip it if
+your fork's install guide already restarted the validator with these
+options. Restart the validator in a restart window, by your own
+maintenance procedure. When this host is the backup, leave the primary
+serving and voting while the backup restarts. When it is a voting node with
+a standby, follow your failover procedure first.
 
 The command below is an example for one setup only. Use it only if your
 service manager is configured to start the validator again after a clean
@@ -616,10 +1072,12 @@ curl -s -X POST -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,
 curl -s -X POST -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"getAccountInfo","params":["11111111111111111111111111111111",{"encoding":"base64"}]}' http://127.0.0.1:8899
 ```
 
-- The second command prints the two required options with their values, and
-  any optional limits you added. If the unit
+- The second command prints the two required options with their values,
+  `--mev-inject` if you set it, and any optional limits you added. If the unit
   starts the validator through a script, look at the validator's own process
-  instead.
+  instead. The check of
+  [step 3 of INSTALL.md](INSTALL.md#3-verify-validator) compares all seven
+  options with their expected values and prints no other argument.
 - The count of the log line is at least 1. If your validator logs to a file,
   search that file for `mev: accepting runners`.
 - `/run/mev` shows your validator's account, `mevfeed` and `750`.
@@ -627,8 +1085,25 @@ curl -s -X POST -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,
 - `getAccountInfo` reads the system program and answers with a
   `result.value` that is not `null`.
 
-**Roll back the validator.** Put the previous binary back the same way, with
-the capabilities it had, remove the two options, the three limits from
+With the RPC options, also check the two requests that the module uses in
+stage 2 to find other leaders. Run them when the validator is caught up.
+They need `jq`, which is used for these two checks alone.
+
+```bash
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"getLeaderSchedule"}' http://127.0.0.1:8899 | jq -e '(has("error") | not) and (.result | type == "object" and length > 0)'
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"getClusterNodes"}' http://127.0.0.1:8899 | jq -e '(has("error") | not) and (.result | type == "array") and any(.result[]; ((.tpuQuic // "") != "") or ((.tpu // "") != ""))'
+```
+
+Each must print `true`. The first then has a schedule that is not empty.
+The second has at least one node with a `tpuQuic` or `tpu` address. At
+`false`, an error or no output, stop before stage 2 and find the cause.
+Never open the RPC to other hosts to make a check pass.
+
+**Roll back the validator.** With active execution, first stop and disable
+the runner as in section 15. Put the previous binary back the same way, with
+the capabilities it had, remove the two options, `--mev-inject` if set, the
+RPC options that you added, so that the RPC has its earlier options again
+and stays private, the three limits from
 [Larger accounts](#larger-accounts) if added and any other feed setting you
 added, run `sudo systemctl daemon-reload` if a unit file changed, and
 restart in a window.
@@ -647,7 +1122,7 @@ and only change the arguments.
 On `rino-jito`, to return to BAM, restore only the BAM settings that were
 used before. That is the earlier `--bam-url`, and `--bam-direct` with it
 only if it was used before. Do it in the same edit that removes the two
-options. Run `sudo systemctl daemon-reload` if a unit file changed. The
+options and `--mev-inject`. Run `sudo systemctl daemon-reload` if a unit file changed. The
 restart of this rollback is then the only one.
 
 ## 6. Install the runner and the module
@@ -659,13 +1134,13 @@ installed and again afterwards.
 
 ```bash
 export MODULE_SHA256="$(awk 'NR == 1 { print $1 }' module/SHA256SUMS)"
-test -s module/libretsina_mev_module-v1.0.0-x86_64-linux-gnu.so && test -s mev-runner/target/release/mev-runner &&
-    echo "${MODULE_SHA256:?no digest was read}  module/libretsina_mev_module-v1.0.0-x86_64-linux-gnu.so" | sha256sum --check --strict &&
-    sudo test ! -e /opt/mev/bin/mev-runner && sudo test ! -e /opt/mev/lib/libretsina_mev_module-v1.0.0-x86_64-linux-gnu.so &&
+test -s module/libretsina_mev_module-v1.0.1-x86_64-linux-gnu.so && test -s mev-runner/target/release/mev-runner &&
+    echo "${MODULE_SHA256:?no digest was read}  module/libretsina_mev_module-v1.0.1-x86_64-linux-gnu.so" | sha256sum --check --strict &&
+    sudo test ! -e /opt/mev/bin/mev-runner && sudo test ! -e /opt/mev/lib/libretsina_mev_module-v1.0.1-x86_64-linux-gnu.so &&
     sudo install -d -o root -g root -m 0755 /opt/mev /opt/mev/bin /opt/mev/lib /etc/mev-runner &&
     sudo install -o root -g root -m 0755 -- mev-runner/target/release/mev-runner /opt/mev/bin/mev-runner &&
-    sudo install -o root -g root -m 0644 -- module/libretsina_mev_module-v1.0.0-x86_64-linux-gnu.so /opt/mev/lib/libretsina_mev_module-v1.0.0-x86_64-linux-gnu.so &&
-    echo "$MODULE_SHA256  /opt/mev/lib/libretsina_mev_module-v1.0.0-x86_64-linux-gnu.so" | sha256sum --check --strict &&
+    sudo install -o root -g root -m 0644 -- module/libretsina_mev_module-v1.0.1-x86_64-linux-gnu.so /opt/mev/lib/libretsina_mev_module-v1.0.1-x86_64-linux-gnu.so &&
+    echo "$MODULE_SHA256  /opt/mev/lib/libretsina_mev_module-v1.0.1-x86_64-linux-gnu.so" | sha256sum --check --strict &&
     echo "$MODULE_SHA256"
 ```
 
@@ -682,19 +1157,24 @@ Run the installed runner once as its own account, with a socket path that
 cannot exist. This contacts no validator and uses no key.
 
 ```bash
-sudo -u mev-runner /opt/mev/bin/mev-runner --socket /dev/null/mev.sock --module /opt/mev/lib/libretsina_mev_module-v1.0.0-x86_64-linux-gnu.so --module-sha256 "${MODULE_SHA256:?no digest was read}" --set live_send=0 --set inject_enabled=0
+sudo -u mev-runner /opt/mev/bin/mev-runner --socket /dev/null/mev.sock --module /opt/mev/lib/libretsina_mev_module-v1.0.1-x86_64-linux-gnu.so --module-sha256 "${MODULE_SHA256:?no digest was read}" --set live_send=0 --set inject_enabled=0
 echo "exit code $?"
 ```
 
-- A line with `loaded module`, `module ABI 1.1, runner ABI 1.2`
-  and `module_version="1.0.0"` shows that the file loads on this host.
+- A line with `loaded module`, `runner ABI 1.2` and
+  `module_version="1.0.1"` shows that the file loads on this host.
+- The same line states the module ABI of the module. This runner loads a
+  module ABI of major 1 with a minor of 2 or lower. Compare the value with
+  the release notes of the module `v1.0.1` at
+  [retsina-mev-module](https://github.com/RetsinaSoftware/retsina-mev-module/releases).
 - Then the runner reports that it cannot connect to `/dev/null/mev.sock` and
   ends with exit code 2. That is the expected result.
 - Exit code 4 is a failure. The module was not loaded, and the line before it
   names the cause. Do not go on before it is corrected.
 
 This check does not attach to a validator. The start in section 9 is still
-needed.
+needed. Run it with exactly these two settings on a host with active
+execution too, and never start the runner by hand with a key.
 
 ## 7. Settings
 
@@ -704,19 +1184,22 @@ sudo install -o root -g mev-runner -m 0640 -- config/arb.json /etc/mev-runner/ar
 sudoedit /etc/mev-runner/mev-runner.env
 ```
 
-Set these two lines. Leave the others unless your paths or port differ.
+Set this line. Leave the others unless your paths or port differ.
 
 | Line | Value |
 | --- | --- |
 | `MEV_MODULE_SHA256=` | the digest that section 6 printed |
-| `MEV_WALLET=` | your public planning address in base58, the address the module plans for. Not a private key |
 
 - `MEV_MODULE` and `MEV_MODULE_SHA256` are a pair. The runner loads the file
   only if it has that digest. With an empty digest nothing is loaded.
-- `MEV_WALLET` is the operator's public planning address. It is an address
-  only, never a private key. No key file is used anywhere in this setup. Do
-  not copy one to this host for the runner, and do not put a path of one into
-  the settings file.
+- `MEV_RPC` does not change `pool_refresh_rpc_url` in `arb.json`, which is
+  `http://127.0.0.1:8899` by default. If your RPC has another port, set both
+  before stage 2. The module's pool refresher uses that field. It is off by
+  default, and feed only never uses the field.
+- The settings file holds no address and no key. The shipped setup uses no
+  key file. With active execution the module takes its address from the
+  wallet file, and the path of that key file goes into the drop-in alone,
+  never into the settings file.
 - The settings file belongs to root with mode 0600. Only root can change what
   the runner loads.
 - `config/arb.json` switches off the module's two metadata refreshers, with
@@ -724,13 +1207,19 @@ Set these two lines. Leave the others unless your paths or port differ.
   `scorch_jupiter_metadata_refresh_enabled` set to `false`. Everything else
   is the module's built-in default. These settings disable quote metadata
   requests to `127.0.0.1:8080`. Replacing the file with the empty JSON object
-  `{}` would re-enable one refresher. The file is meant for
-  this first start without keys, to confirm that the installation works.
+  `{}` would re-enable one refresher. The two settings concern those two
+  venues only. For active execution, add the limits you choose and, on a
+  first setup, the fields of the
+  [First-time setup check](INSTALL.md#first-time-setup-check). This guide
+  promises no market and no transaction.
   Other configurations come from the module's publisher.
-- The unit always passes `live_send=0` and `inject_enabled=0` to the module,
+- The shipped unit passes `live_send=0` and `inject_enabled=0` to the module,
   after everything else. These are the module's settings for a start without
   a key and without sending, and the settings file cannot override them.
-- Optional CPU fields are in [Module CPUs](#module-cpus).
+  Only the drop-in of [Active execution](#stage-2-active-execution)
+  replaces them.
+- Optional CPU fields are in [Module CPUs](#module-cpus), and the limits of
+  sending in [Module limits](#module-limits).
 
 ## 8. Service unit
 
@@ -743,12 +1232,16 @@ systemd-analyze verify /etc/systemd/system/mev-runner.service
 
 Edit every line marked `TAILOR`. Run `sudo systemctl daemon-reload` again
 after every later edit of the unit, before it is started or restarted.
+The only drop-in of this guide is `active.conf` of
+[Active execution](#stage-2-active-execution). It replaces the command of
+the unit and stays in force until it is removed, across updates of the
+runner and the module.
 
 | Line | Set it to |
 | --- | --- |
 | `After=` | the name of your validator's unit |
 | `AllowedCPUs=` | CPUs the validator does not use. `--cpu` in the settings file must name one of them. The shipped list is an illustration, not a sizing |
-| `MemoryMax=` | what the module needs on your host. The shipped `8G` is an illustration, not a sizing. Measure it |
+| `MemoryMax=` | `24G` for the module `v1.0.1`, as shipped. The host needs that much memory free beside the validator. See [Memory and planned restart](#memory-and-planned-restart) |
 | `InaccessiblePaths=` | the real path of the ledger, and of every directory that holds a validator key. Add one line for each |
 
 What the unit does to the runner's view of the host.
@@ -775,11 +1268,15 @@ sudo restorecon -Rv /opt/mev /etc/mev-runner /etc/systemd/system/mev-runner.serv
 
 ## 9. Start and verify
 
+This starts the shipped runner, which is stage 1. Stage 2 comes only after
+the checks of this section pass, in
+[Active execution](#stage-2-active-execution).
+
 Before the first start, check the installed files once more. They belong to
 root, and the settings file has mode 600.
 
 ```bash
-sudo stat -c '%U %G %a %n' /opt/mev/bin/mev-runner /opt/mev/lib/libretsina_mev_module-v1.0.0-x86_64-linux-gnu.so /etc/mev-runner/mev-runner.env /etc/mev-runner/arb.json
+sudo stat -c '%U %G %a %n' /opt/mev/bin/mev-runner /opt/mev/lib/libretsina_mev_module-v1.0.1-x86_64-linux-gnu.so /etc/mev-runner/mev-runner.env /etc/mev-runner/arb.json
 ```
 
 ```bash
@@ -799,18 +1296,23 @@ Check each of these.
 - [ ] `mevStatus` on the validator shows `attached` as `true`. The command is
       in [Status and detach](https://github.com/RetsinaSoftware/mev-runner/blob/v1.0.0/docs/mev/OPERATOR.md#status-and-detach),
       here `mev-runner/docs/mev/OPERATOR.md`.
-- [ ] The service runs as its own account and with sending off.
+- [ ] The service runs as its own account and with the settings you chose.
 
 ```bash
 systemctl show mev-runner -p User
 tr '\0' ' ' < "/proc/$(systemctl show mev-runner -p MainPID --value)/cmdline"
 ```
 
-The first prints `User=mev-runner`. The second ends with
-`--set live_send=0 --set inject_enabled=0` and names no key file.
+The first prints `User=mev-runner`. As shipped, the second ends with
+`--set live_send=0 --set inject_enabled=0` and names no key file. The
+module's startup line then has `live_send=false`, and
+`host_inject_enabled=true` when the validator runs with `--mev-inject`, as
+in [step 6 of INSTALL.md](INSTALL.md#6-start-and-verify). In stage 2 the
+command line ends with the three settings of the drop-in, and the further
+checks are in [Verify stage 2](#verify-stage-2).
 
 - [ ] The checks of section 4 still print `ok` for the ledger and for every
-      key file.
+      validator key file. The trading wallet is not one of them.
 
 ## 10. Monitoring
 
@@ -820,7 +1322,10 @@ The first prints `User=mev-runner`. The second ends with
 | Runner and module log | `sudo journalctl -u mev-runner -f` |
 | Session as the validator sees it | `mevStatus`, as in section 9 |
 | Module event log | `sudo ls -l /var/lib/mev-runner/` |
+| Injections, once `inject_enabled=1` is set | `injectEnabled`, `injectReceived` and `injectExecuted` of `mevStatus` |
+| Stop further sending | `sudo systemctl stop mev-runner`. It cannot recall a submitted transaction |
 
+With active execution, also watch the balance of the dedicated wallet.
 Watch for a restart count that grows, for `dropped` in the runner's stats line
 and for the size of the event log. The metrics and log lines of the feed are
 described in [METRICS.md](https://github.com/RetsinaSoftware/mev-runner/blob/v1.0.0/docs/mev/METRICS.md),
@@ -828,17 +1333,130 @@ and all runner options, exit codes and detach reasons in
 [OPERATOR.md](https://github.com/RetsinaSoftware/mev-runner/blob/v1.0.0/docs/mev/OPERATOR.md). Both
 are in `mev-runner/docs/mev/` of this archive.
 
+### Memory and planned restart
+
+The module `v1.0.1` has no limit on its memory. It remembers every pool it
+has seen, and new pools appear all the time. Measured on mainnet, the runner
+used 8.3 GiB after 23.5 hours and then 2.0 to 2.5 GiB more a day. A later
+version will have a fixed limit.
+
+- **Set `MemoryMax=24G`.** The host needs that much memory free beside the
+  validator. At the limit the kernel kills the runner, at any moment, and the
+  unit starts it again. With `8G` that is about once a day. `24G` leaves room
+  for a planned restart that comes a day or two late.
+- **Restart the runner every 3 days.** That empties its memory. In stage 2
+  first pick the time, as described below.
+- **With less memory free,** set a lower limit and restart more often, with
+  `16G` every 2 days and with `12G` every day. Do not run the module
+  `v1.0.1` with less than `12G`.
+
+This shows the last start and the memory in use, in bytes. It also counts file
+cache, such as that of the event log, which the kernel frees before it kills
+the runner.
+
+```bash
+systemctl show mev-runner -p ActiveEnterTimestamp -p MemoryCurrent
+```
+
+This restarts the runner, and only if it is running.
+
+```bash
+sudo systemctl try-restart mev-runner
+```
+
+What the restart does.
+
+- The validator keeps running and is not restarted. Only the feed to the
+  runner stops for a moment.
+- The module forgets the pools it has seen and learns them again from the
+  feed as they trade. The settings and the event log stay.
+- The module is ready to trade again about 15 minutes after the start. Until
+  then it sends no trades. This is so after every start. The command
+  below shows whether it is ready.
+
+```bash
+RUN_ID="$(systemctl show mev-runner --value -p InvocationID)" && [ -n "$RUN_ID" ] &&
+    sudo journalctl _SYSTEMD_INVOCATION_ID="$RUN_ID" --since '-2min' --no-pager |
+    grep -o 'arb_execution_ready=[a-z]*' | tail -n 1
+```
+
+`false` means wait. `true` means ready, which can also come sooner. If nothing
+is printed, the module did not run in the last two minutes or started less
+than a minute ago. Two warnings about a timeout after 15 minutes are normal.
+
+With active execution the drop-in stays in force, so sending resumes by
+itself. The loss count of [Module limits](#module-limits) starts again at
+zero. A transaction that was already submitted can still land.
+
+**Pick the time.** In stage 1 any time is fine. In stage 2 restart outside
+your own leader slots, with at least 20 minutes until the next one. This
+command only reads from the validator's own RPC and shows when such a gap
+starts and how long it is. It takes half a minute, to measure the slot time.
+
+```bash
+python3 - <<'EOF'
+import json, time, urllib.request
+
+def rpc(method, *params):
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
+    request = urllib.request.Request("http://127.0.0.1:8899", body, {"Content-Type": "application/json"})
+    reply = json.load(urllib.request.urlopen(request, timeout=30))
+    if "error" in reply:
+        if "not in the leader schedule" in reply["error"]["message"]:
+            return {}  # no own leader slots in that epoch
+        raise SystemExit(f"{method} failed: {reply['error']}")
+    return reply["result"]
+
+me = rpc("getIdentity")["identity"]
+first, started = rpc("getSlot", {"commitment": "processed"}), time.monotonic()
+time.sleep(30)  # to measure the slot time
+epoch = rpc("getEpochInfo", {"commitment": "processed"})
+now = epoch["absoluteSlot"]
+if now <= first:
+    raise SystemExit("The validator makes no progress. Try again when it is caught up.")
+minutes = (time.monotonic() - started) / (now - first) / 60
+end = now - epoch["slotIndex"]
+slots = []
+for _ in range(2):  # this epoch, and the next one once its schedule is known
+    schedule = rpc("getLeaderSchedule", end, {"identity": me})
+    if schedule is None:
+        break
+    slots += [end + i for i in schedule.get(me, []) if end + i >= now]
+    end += epoch["slotsInEpoch"]
+if end <= now:
+    raise SystemExit("The validator has no leader schedule yet. Try again later.")
+marks = [now, *slots, end]
+gaps = [((a - now) * minutes, (b - a) * minutes) for a, b in zip(marks, marks[1:])]
+print(f"{me} has {len(slots)} leader slots in the next {(end - now) * minutes / 60:.0f} hours")
+good = [g for g in gaps if g[1] >= 20][:5]
+for start, length in good or [max(gaps, key=lambda g: g[1])]:
+    when = f"in {int(start) + 1} minutes" if start else "now"
+    print(f"gap {when}, {int(length)} minutes long")
+if not good:
+    print("No gap has 20 minutes. This is the longest one.")
+EOF
+```
+
+- Restart when the command prints `gap now` with 20 minutes or more. For a
+  later gap, run it again at that time, because the times are estimates.
+- The first line must name the identity your validator votes with. A backup
+  without stake has no leader slots, so its whole time is one gap.
+- With no gap of 20 minutes, take the longest one and restart when it starts.
+  The module then misses your own leader slots until it is ready.
+- Do not restart from a timer. It does not know your leader slots.
+
 ## 11. Troubleshooting
 
 | Symptom | Likely cause and what to do |
 | --- | --- |
 | Runner exit 2, again every 5 s | The validator is down or replaying, or it refused the attach. Wait for `mev: accepting runners`. Then check that `--mev-runner-uid` is the number of `id -u mev-runner` and that `/run/mev` has mode 750 with the group `mevfeed` |
 | Runner exit 3 | The validator's control protocol does not match the runner's, or the feed is larger than the runner accepts |
-| Runner exit 4 | The module file does not have the digest of the settings file, a library of the requirements is missing, or the module refused its settings. The journal names the cause. An empty `MEV_WALLET` and an unreadable `arb.json` end this way |
+| Runner exit 4 | The module file does not have the digest of the settings file, a library of the requirements is missing, or the module refused its settings. The journal names the cause. An unreadable `arb.json` ends this way. With active execution, check the wallet file against [Active execution](#stage-2-active-execution) as well |
+| The module's startup line has `host_inject_enabled=false` | The validator runs without `--mev-inject`. In stage 2 the module can still send over the network. Stop the runner if that is not intended. The option needs a validator restart |
 | Runner exit 64 | `MEV_MODULE_SHA256` is empty, or `--cpu` names a CPU outside `AllowedCPUs=` |
 | `status=226/NAMESPACE` | An `InaccessiblePaths=` line names a path that does not exist |
 | `status=203/EXEC` | `/opt/mev/bin/mev-runner` is missing or not executable. With SELinux, run the `restorecon` command of section 8 and look at `sudo ausearch -m avc -ts recent` |
-| `Result: oom-kill` | `MemoryMax=` is too low for the module on this host |
+| `Result: oom-kill` | The runner reached `MemoryMax=`, or the host ran out of memory. The limit is below `24G`, or the last restart is too long ago. See [Memory and planned restart](#memory-and-planned-restart) |
 | Module logs `validator account limit appears to be 65536 bytes` | An account holds more data than the validator copies into the feed. See [Larger accounts](#larger-accounts) |
 | Module logs `ignoring cpu core` with `outside process allowed CPU affinity mask` | A CPU field of `arb.json` names a CPU outside `AllowedCPUs=`. See [Module CPUs](#module-cpus) |
 | Attached, then detached after a while | The validator's log names the reason. See "Detach reasons" in OPERATOR.md |
@@ -852,6 +1470,14 @@ A later module version comes as one module file with its `SHA256SUMS`,
 as a release of [retsina-mev-module](https://github.com/RetsinaSoftware/retsina-mev-module/releases). The release notes
 name the runner the module needs. If that is the runner you have, nothing is rebuilt
 and the validator is not restarted.
+
+Before an update from the module `v1.0.0` to `v1.0.1`, raise the memory limit.
+The unit keeps the limit it was installed with, `8G` as shipped with `v1.0.0`.
+Set `MemoryMax=24G` with `sudoedit /etc/systemd/system/mev-runner.service` and
+run `sudo systemctl daemon-reload`. The restart below puts it in force. See
+[Memory and planned restart](#memory-and-planned-restart).
+
+The unit of `v1.0.0` also passes `--set wallet=${MEV_WALLET}`. Leave it as it is, because a return to `v1.0.0` needs it. The module `v1.0.1` warns at its start that this setting is deprecated, and feed only ignores it. With active execution the address must be that of your wallet file, or the module does not start.
 
 Put the new file into an empty directory and work there. Set `NEW` to its
 file name and `NEW_SHA256` to the published digest. Both must be set by you.
@@ -876,6 +1502,14 @@ If the commands stop because the file or the backup is already there, an
 earlier attempt got that far. Do not delete anything. Check the installed
 file with the second `sha256sum` line and go on from there.
 
+With active execution the drop-in stays in force, so signing and sending
+resume with the new module at its start. Before the edit below, stop the
+runner with `sudo systemctl stop mev-runner`. Go on only when you trust the
+replacement and have reviewed [Module limits](#module-limits) for it. The
+`restart` below then starts the stopped runner. A runner that you disabled
+stays disabled after it, so use `sudo systemctl enable --now mev-runner`
+there.
+
 ```bash
 sudoedit /etc/mev-runner/mev-runner.env
 sudo systemctl restart mev-runner
@@ -884,7 +1518,8 @@ sudo systemctl restart mev-runner
 In the editor change `MEV_MODULE` to `/opt/mev/lib/` with the new file name and
 `MEV_MODULE_SHA256` to the new digest, both in one edit, and nothing else. The
 restart leaves a short gap in the feed. Then run the checks of section 9
-again.
+again, and with active execution the checks of
+[Verify stage 2](#verify-stage-2) on the current start.
 
 Keep the previous module file in `/opt/mev/lib`. Each version has its own file
 name, so an update never overwrites a file that a runner has loaded.
@@ -895,6 +1530,11 @@ The backup of the settings file still names the previous module file and its
 digest. `NEW` is the file name of the update you take back. The name is
 checked as in section 12 before it is used.
 
+With active execution, first stop the runner with
+`sudo systemctl stop mev-runner`. Signing and sending resume with the
+previous module at the restart below, so review
+[Module limits](#module-limits) for it before you run the block.
+
 ```bash
 MODULE_NAME='^[A-Za-z0-9_][A-Za-z0-9_.-]*\.so$'
 [[ "${NEW:?set it to the file name of the update}" =~ $MODULE_NAME ]] &&
@@ -904,13 +1544,19 @@ MODULE_NAME='^[A-Za-z0-9_][A-Za-z0-9_.-]*\.so$'
 ```
 
 Run the checks of section 9 again. Remove an older module file only when no
-settings file names it any more.
+settings file names it any more. With active execution, repeat the checks
+of stage 2 afterwards, as in section 12.
 
 ## 14. Update or roll back the runner
 
 A later runner release is built from its own source, as in section 3. The
 module and the settings stay. Set `NEW_RUNNER` to the path of the new
 `mev-runner` binary.
+
+With active execution the drop-in stays in force. Before either block
+below, stop the runner with `sudo systemctl stop mev-runner`, and go on only
+when you trust the replacement. Signing and sending resume at the restart
+that ends the block.
 
 ```bash
 test -s "${NEW_RUNNER:?set it to the new mev-runner binary}" && "$NEW_RUNNER" --help > /dev/null &&
@@ -932,7 +1578,8 @@ sudo test -s /opt/mev/bin/mev-runner.previous && sudo test ! -e /opt/mev/bin/mev
     sudo systemctl restart mev-runner
 ```
 
-Run the checks of section 9 after either.
+Run the checks of section 9 after either. With active execution, repeat the
+checks of stage 2 afterwards, as in section 12.
 
 ## 15. Back out
 
@@ -940,8 +1587,14 @@ Run the checks of section 9 after either.
 sudo systemctl disable --now mev-runner
 ```
 
-Then remove `--mev-socket` and `--mev-runner-uid` from the validator's
-arguments, with the three limits from [Larger accounts](#larger-accounts)
+The module then submits nothing further. A transaction that was already
+submitted cannot be recalled. With active execution, then remove
+the drop-in and the wallet file as in
+[Stop and return to feed-only](#stop-and-return-to-feed-only),
+and leave the runner disabled.
+
+Then remove `--mev-socket`, `--mev-runner-uid` and `--mev-inject` from the
+validator's arguments, with the three limits from [Larger accounts](#larger-accounts)
 if added and any other feed setting you added. On `rino-jito`, to return to
 BAM, restore in that same edit only the BAM settings used before, the
 earlier `--bam-url` and with it `--bam-direct` only if it was used. Run

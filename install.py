@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""First installation of mev-runner v1.0.0 with the Retsina MEV module v1.0.0.
+"""First installation of mev-runner v1.0.0 with the Retsina MEV module v1.0.1.
 
 Run `python3 install.py` as a normal operator account, or add `--dry-run` to
 check, download, build and render without sudo and without installing. The
-installer never asks for a key and never edits or restarts the validator.
+installer never asks for a key or an address and never edits or restarts the
+validator.
 """
 import argparse
 import ctypes
@@ -21,15 +22,15 @@ import tarfile
 import tempfile
 from types import SimpleNamespace
 
-PKG = "mev-runner-v1.0.0-with-module-v1.0.0-x86_64-linux-gnu"
+PKG = "mev-runner-v1.0.0-with-module-v1.0.1-x86_64-linux-gnu"
 URL = "https://github.com/RetsinaSoftware/mev-runner/releases/download/v1.0.0/" + PKG + ".tar.gz"
-ARCHIVE_SHA256 = "a05b6a4e76cf1ef4c9e2af16bbe37f123683d80de414f73ef4bf11553edece81"
-MODULE = "libretsina_mev_module-v1.0.0-x86_64-linux-gnu.so"
-MODULE_SHA256 = "2af8cf84ce4d2767883ed10266853353207e5ffded83bfb81b78c22f7e2447de"
+ARCHIVE_SHA256 = "500476f9ddcf5dfaad88f4d04b8c4ef443bd6e9da9ffd44ddae183b4dbc750db"
+MODULE = "libretsina_mev_module-v1.0.1-x86_64-linux-gnu.so"
+MODULE_SHA256 = "4e7ee24056ae4bfdaf145e22fff878893ebfc54d15785566d262eb089952f85b"
 TEMPLATE_SHA256 = {
     "config/arb.json": "3af6db08e23657ea0161d026d163b4f8cadcf367a1799aa0c4adbeb945821661",
-    "config/mev-runner.env": "52fc0037a4ca79b3ad8c58ea867daed214a46cacaeac8e72610fb0a9ab828c0c",
-    "systemd/mev-runner.service": "f4ec32ec81f4cc3637ee20462c975a07dc284abc0c4773d095a93a16d2b93e20",
+    "config/mev-runner.env": "0c07a970df8619422d6b83871f7f9ec1458393c5c0ecfdec576b296df2a22ca6",
+    "systemd/mev-runner.service": "27aa701ac211b1b7d06cb8d84caf2b3f9909c738b453c24f31705bd067176d61",
 }
 
 RUNNER, FEED_GROUP = "mev-runner", "mevfeed"
@@ -47,6 +48,9 @@ MUST_NOT_EXIST = ("/opt/mev", ETC, TMPFILES, SOCKET_DIR, "/run/mev-runner", "/va
 START = ("systemctl", "enable", "--now", "mev-runner.service")
 # The runner and the module pin a thread only to a logical CPU from 0 to this.
 PIN_MAX = 1023
+# The module v1.0.1 has no memory limit of its own. MemoryMax= in GiB, for a restart every 3 days
+# and the lowest advised one, for a restart every day.
+MEMORY_GIB, MEMORY_MIN_GIB = 24, 12
 CPU_KEYS = ("engine_cpu_core", "scan_replica_cpu_core")
 # Optional limits of the validator. They are printed apart from the two required options.
 LIMITS = "--mev-max-account-bytes 1048576 --mev-max-record-bytes 2097152 --mev-max-commit-call-bytes 4194304"
@@ -61,7 +65,6 @@ BUILD_ENV_DROP = {"CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR", "CARGO_BUILD_TAR
                   "RUSTC", "CARGO_BUILD_RUSTC", "RUSTUP_TOOLCHAIN"}
 NOEXEC = ("The build runs in the temporary directory. If that is mounted noexec, set TMPDIR to a "
           "directory that allows execution and run this again.")
-B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 # A masked path may not be one of these, inside one, or a parent of one.
 PROTECTED = ("/bin", "/boot", "/dev", "/lib", "/lib64", "/proc", "/run", "/sbin", "/sys", "/usr",
              "/etc/systemd", "/etc/tmpfiles.d", ETC, "/opt/mev", "/var/lib/mev-runner")
@@ -119,6 +122,15 @@ def answer(prompt):
 
 
 # ---- preflight ---------------------------------------------------------------
+
+def check_pins():
+    """Stop unless every pinned digest is a SHA-256. A draft has a placeholder in place of one."""
+    pins = (ARCHIVE_SHA256, MODULE_SHA256, *TEMPLATE_SHA256.values())
+    if not all(isinstance(pin, str) and re.fullmatch(r"[0-9a-f]{64}", pin) for pin in pins):
+        raise Fail("This copy of install.py is a draft for a release that is not published yet. Its pinned "
+                   "digests are not set, so it asks nothing, downloads nothing and installs nothing. "
+                   "Nothing was changed.")
+
 
 def preflight_host(dry):
     """Check the host and return the version of systemd. A dry run needs no sudo."""
@@ -199,21 +211,6 @@ def parse_unit(text):
     return text, user
 
 
-def parse_wallet(text):
-    if not text or any(c not in B58 for c in text):
-        raise ValueError("That is not a base58 address. Give the public address only, never a private key.")
-    n = 0
-    for c in text:
-        n = n * 58 + B58.index(c)
-    size = len(text) - len(text.lstrip("1")) + (n.bit_length() + 7) // 8
-    if size == 64:
-        raise ValueError("That looks like a private key. Never give a key to this installer. "
-                         "Give the public address.")
-    if size != 32:
-        raise ValueError("A Solana address decodes to 32 bytes.")
-    return text
-
-
 def cpu_list(text):
     if not re.fullmatch(r"[0-9]{1,4}(-[0-9]{1,4})?(,[0-9]{1,4}(-[0-9]{1,4})?)*", text):
         raise ValueError("Give CPU numbers and ranges, such as 2-5 or 2,3,8-11.")
@@ -265,6 +262,19 @@ def parse_memory(text, total_gib):
     return int(text)
 
 
+def memory_warning(gib, total_gib):
+    """Return what to tell an operator whose limit is too low for the module, or an empty string."""
+    if gib >= MEMORY_GIB:
+        return ""
+    small = f"This host has only {total_gib} GiB, too little for it beside a validator. " if total_gib <= MEMORY_GIB else ""
+    advice = (f"Do not run it with less than {MEMORY_MIN_GIB} GiB." if gib < MEMORY_MIN_GIB else
+              "Restart it more often than every 3 days.")
+    return (f"Warning. {gib} GiB is less than the recommended {MEMORY_GIB} GiB. {small}The module v1.0.1 has no\n"
+            "memory limit of its own. On mainnet it used 8.3 GiB after 23.5 hours and then 2.0 to 2.5 GiB\n"
+            "more a day. At the limit the kernel kills the runner, also in your own leader slots.\n"
+            f"{advice} See Memory and planned restart in OPTIONS.md.")
+
+
 def parse_path(text):
     parts = text.split("/")[1:]
     if not re.fullmatch(r"/[A-Za-z0-9._/-]{1,255}", text) or {"", ".", ".."} & set(parts):
@@ -288,14 +298,15 @@ def ask(prompt, parse, default=""):
 def questions():
     unit, user = ask("Name of the validator's systemd unit, or Enter for agave-validator.service?",
                      parse_unit, "agave-validator.service")
-    wallet = ask("Your public Solana wallet address that the module plans for, never a private key?",
-                 parse_wallet)
     online = set(cpu_list(read("/sys/devices/system/cpu/online").strip()))
     cpus, cpu = ask("CPUs for the runner that the validator does not use, as a list such as 2-5?",
                     lambda t: parse_cpus(t, online))
     total = int(re.search(r"^MemTotal:\s+(\d+) kB", read("/proc/meminfo"), re.M)[1]) >> 20
-    gib = ask(f"Memory limit of the runner in whole GiB, below the {total} GiB of this host?",
-              lambda t: parse_memory(t, total))
+    default = str(MEMORY_GIB) if total > MEMORY_GIB else ""
+    gib = ask(f"Memory limit of the runner in whole GiB, below the {total} GiB of this host" +
+              (f", or Enter for {default}?" if default else "?"), lambda t: parse_memory(t, total), default)
+    if memory_warning(gib, total):
+        say(memory_warning(gib, total))
     say("The next paths are only hidden from the runner. No key file is named or read.")
     paths = [ask("Real absolute path of the validator's ledger directory?", parse_path),
              ask("Real absolute path of a directory that holds validator keys?", parse_path)]
@@ -306,7 +317,7 @@ def questions():
             break
         paths.append(more)
     engine, scan, notes = module_cpus(cpu_list(cpus))
-    return SimpleNamespace(unit=unit, user=user, wallet=wallet, cpus=cpus, cpu=cpu, engine=engine, scan=scan,
+    return SimpleNamespace(unit=unit, user=user, cpus=cpus, cpu=cpu, engine=engine, scan=scan,
                            notes=notes, gib=gib, paths=list(dict.fromkeys(paths)))
 
 
@@ -316,7 +327,7 @@ supports the three limits, with the path of your binary. This prints all three n
 
     {LIMITS_CHECK}
 
-Only if all three appear, add them after the two required options. An option that the
+Only if all three appear, add them after the required options. An option that the
 validator does not know stops it from starting.
 
     {LIMITS}
@@ -331,7 +342,6 @@ def summary(a, dry):
     say(f"""
 Plan
   validator unit       {a.unit}, account {a.user}
-  wallet address       {a.wallet}
   AllowedCPUs          {a.cpus}
   feed thread          CPU {a.cpu}, set as --cpu
   engine thread        CPU {a.engine}, set as engine_cpu_core in arb.json
@@ -347,7 +357,7 @@ GitHub, and cargo and rustup fetch the pinned Rust toolchain and the locked crat
         say("This is a dry run. It uses no sudo and installs nothing. It writes only to a temporary\n"
             "directory and to the caches of cargo and rustup. The checks that need sudo are skipped,\n"
             "so the hidden directories and the runner's access to them are not checked.\n\n"
-            f"A real install prints the two required validator options with the user id of {RUNNER},\n"
+            f"A real install prints the required validator options with the user id of {RUNNER},\n"
             "which does not exist yet. The validator is not checked and its binary is not run.\n\n" + limits(a))
     else:
         say(f"Then sudo creates the group {FEED_GROUP}, the user {RUNNER}, /opt/mev, {ETC},\n"
@@ -386,7 +396,7 @@ def render_unit(text, a):
     return substitute(text, {
         "After=agave-validator.service": ["After=" + a.unit],
         "AllowedCPUs=2-5": ["AllowedCPUs=" + a.cpus],
-        "MemoryMax=8G": [f"MemoryMax={a.gib}G"],
+        "MemoryMax=24G": [f"MemoryMax={a.gib}G"],
         "InaccessiblePaths=/path/to/ledger": ["InaccessiblePaths=" + p for p in a.paths],
         "InaccessiblePaths=/path/to/keys": [],
     })
@@ -419,13 +429,13 @@ def render_arb(text, a):
 def render_env(text, a):
     return substitute(text, {
         "MEV_MODULE_SHA256=": ["MEV_MODULE_SHA256=" + MODULE_SHA256],
-        "MEV_WALLET=": ["MEV_WALLET=" + a.wallet],
         "MEV_RUNNER_ARGS=--cpu 2": [f"MEV_RUNNER_ARGS=--cpu {a.cpu}"],
     })
 
 
 def build(tmp, a):
     """Return the files to install as (source, target, group, mode, digest)."""
+    check_pins()
     archive = os.path.join(tmp, PKG + ".tar.gz")
     say("Downloading the release archive.")
     if not ok(["curl", "--fail", "--location", "--proto", "=https", "--proto-redir", "=https",
@@ -564,10 +574,17 @@ def report(uid, a):
 The runner is installed and is not running.
 
 Validator configuration is your own step, and this installer never does it.
-Both rino-agave and rino-jito require these two validator options. Add them to the
-validator's existing arguments.
+Return now to the install guide of your fork. Both rino-agave and rino-jito require
+these validator options. Add what is missing to the validator's existing arguments.
+If it already runs with all of them, change nothing.
 
     --mev-socket /run/mev/validator.sock --mev-runner-uid {uid}
+    --mev-inject --full-rpc-api --private-rpc --rpc-bind-address 127.0.0.1 --rpc-port 8899
+
+The first line turns on the feed. --mev-inject lets the validator accept signed
+transactions from this user id in its own leader slots. The installed runner has no
+key and sends none. The other options keep the RPC on loopback for the module. Never
+open it to other hosts, and remove --public-rpc-address if present.
 
 On rino-jito also remove --bam-url and --bam-direct if present. Save these BAM
 settings first, for a later rollback. The validator refuses to start with the
@@ -576,9 +593,11 @@ Do not set a BAM URL at runtime while the feed is on. rino-agave has neither fla
 
 {limits(a)}
 
-Do not enable --mev-inject or any --mev-gate-* option. Keep every other argument.
-Then restart the validator in a restart window by your own procedure. See step 3 of
-INSTALL.md, and step 6 for the start of the runner.
+Do not enable any --mev-gate-* option. Keep every other argument.
+Apply new settings at the first start or at the planned restart of your validator
+setup, in a restart window and by your own procedure. If the validator already runs
+with them, skip the restart. Step 3 of INSTALL.md then verifies the running validator,
+and step 6 starts the runner.
 """)
 
 
@@ -592,9 +611,9 @@ def activate(blockers):
         return
     say("Activation is a separate choice and is off unless you approve it now. Your approval covers\n"
         "systemctl daemon-reload, which also loads pending edits of any other unit file, and the\n"
-        "enabling and start of mev-runner alone. Nothing changes or restarts the validator. Until it\n"
-        "has the two options and was restarted, the socket is missing and the runner exits with 2\n"
-        "and tries again every 5 s.")
+        "enabling and start of mev-runner alone. Nothing changes or restarts the validator. While\n"
+        "the validator's feed socket is missing, the runner exits with 2 and tries again every 5 s.\n"
+        "Press Enter unless step 3 of INSTALL.md already passed. Step 6 then starts the runner.")
     if answer("Type yes to approve daemon-reload and the start of mev-runner, or press Enter to leave it off?") != "yes":
         say("The runner was not enabled or started. To do that later, run\n\n" + later)
         return
@@ -604,11 +623,13 @@ def activate(blockers):
 
 
 def install(dry):
+    check_pins()
     systemd = preflight_host(dry)
     preflight_state()
-    say("This one command installs mev-runner v1.0.0 with the Retsina MEV module v1.0.0 for the first\n"
+    say("This one command installs mev-runner v1.0.0 with the Retsina MEV module v1.0.1 for the first\n"
         "time. Installation, activation and validator configuration are three separate things. It\n"
-        "installs, it activates only if you approve that at the end, and it leaves the validator alone.\n")
+        "installs, it activates only if you approve that at the end, and it leaves the validator alone.\n"
+        "It asks for no key and no address.\n")
     a = questions()
     a.systemd = systemd
     summary(a, dry)

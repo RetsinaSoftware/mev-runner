@@ -6,15 +6,20 @@ passes its records to one module, a shared library. It is optional, has a
 version of its own and works with both forks. See the
 [Rino overview](https://github.com/RetsinaSoftware).
 
-> **Install with the Retsina MEV module.** On a host that already runs a Rino
-> `v4.5.2` validator as a systemd service under a non-root `User=`, one
+> **Install with the Retsina MEV module.** Start in the install guide of
+> your fork. On a host whose validator runs as a systemd service under a
+> non-root `User=`, one
 > command in [INSTALL.md](INSTALL.md) builds the runner and installs the module
 > bundled in the first-install archive. The installer never edits or restarts
 > the validator. It starts the runner only if its isolation checks pass and
-> you approve that separately. You enable the feed yourself in
-> [step 3](INSTALL.md#3-validator-options-and-restart). On `rino-jito`, first
-> save and remove `--bam-url` and `--bam-direct` if present. Then on either
-> fork add `--mev-socket` and `--mev-runner-uid` and restart the validator.
+> you approve that separately. You enable the feed yourself in your fork's
+> guide, and [step 3](INSTALL.md#3-verify-validator) checks it.
+> Stage 1 is feed only,
+> with the shipped runner that has no key and sends nothing. Stage 2 is
+> optional. [Active execution](INSTALL.md#active-execution) then gives the
+> module a dedicated funded wallet and turns on sending, which can spend
+> real funds. Prepare a backup first and hand voting over only after the
+> checks, as in [Voting handoff](INSTALL.md#voting-handoff).
 > Everything else is in [OPTIONS.md](OPTIONS.md).
 
 | | |
@@ -23,7 +28,7 @@ version of its own and works with both forks. See the
 | Source taken from | [rino-jito](https://github.com/RetsinaSoftware/rino-jito/tree/v4.5.2) `v4.5.2`, unchanged |
 | Control protocol (validator and runner) | `1.6` |
 | Module ABI supported by `mev-runner` | `1.2` |
-| ABI of Retsina MEV module `v1.0.0` | `1.1` |
+| ABI of Retsina MEV module `v1.0.1` | `1.1` |
 | Rust toolchain | `1.99.1`, pinned in `rust-toolchain.toml` |
 | Supported target | 64-bit little-endian Linux with glibc |
 
@@ -65,14 +70,20 @@ provided separately by its publisher, and nothing here grants a license for
 it.
 
 - **Where it is.** It is released as
-  [retsina-mev-module `v1.0.0`](https://github.com/RetsinaSoftware/retsina-mev-module/releases/tag/v1.0.0).
+  [retsina-mev-module `v1.0.1`](https://github.com/RetsinaSoftware/retsina-mev-module/releases/tag/v1.0.1).
   The same file, byte for byte, is inside the first-install archive of the
   [`v1.0.0` release](https://github.com/RetsinaSoftware/mev-runner/releases/tag/v1.0.0)
   of this repository, and that page states the archive's SHA-256. The tag and
   its source archives hold source only.
 - **How it is set up.** [INSTALL.md](INSTALL.md) gives the runner an account
-  of its own that cannot log in, and starts the module without a key and with
-  sending and injection switched off.
+  of its own that cannot log in. The shipped unit starts the module without
+  a key and with sending and injection switched off. That is stage 1.
+  In the optional stage 2,
+  [Active execution](INSTALL.md#active-execution) adds a dedicated
+  wallet and one drop-in that turn on sending. The module can then send
+  over the network outside your own leader slots. Injection stays off until
+  a first trade is confirmed on chain, as in the
+  [First-time setup check](INSTALL.md#first-time-setup-check).
 - **How it is updated.** For a later compatible module, verify its SHA-256,
   install it under a new versioned filename, change `MEV_MODULE` and
   `MEV_MODULE_SHA256` together and restart only the runner. Never overwrite a
@@ -82,6 +93,10 @@ it.
   leads a slot. For a single triggering transaction it selects at most one
   route to build. Inclusion, the position in the block and a profit are not
   guaranteed.
+- **Profit share.** The module pays 5% of the profit of each successful
+  trade, at most 0.05 SOL per transaction, to Retsina Software. This is built
+  in and cannot be turned off. This share applies to all versions of the
+  Retsina MEV module.
 
 ## Documentation
 
@@ -96,10 +111,7 @@ it.
 | [docs/mev/examples/](docs/mev/examples/README.md) | a minimal module in C |
 | [docs/mev/DESIGN.md](docs/mev/DESIGN.md) | overview of the design |
 
-`INSTALL.md` and `OPTIONS.md` are on the branch `main` and were added after
-the tag `v1.0.0`. The first-install archive is unchanged and holds the
-original full guide under the name `INSTALL.md`. `OPTIONS.md` is that guide
-as updated online, with clarifications for both forks. The pages in `docs/mev/` are those of
+`INSTALL.md` and `OPTIONS.md` are on the branch `main`, were added after the tag `v1.0.0` and are for the module `v1.0.1`. The release page has two first-install archives, one with the module `v1.0.1` and the original one with the module `v1.0.0`, which is unchanged. Each holds a full guide for its module under the name `INSTALL.md`. `OPTIONS.md` is the guide of the `v1.0.1` archive with additions for both forks, for the short path and for stage 2. The pages in `docs/mev/` are those of
 [rino-jito](https://github.com/RetsinaSoftware/rino-jito) `v4.5.2`, and the
 validator paths and tags they name are in that repository.
 
@@ -107,7 +119,9 @@ validator paths and tags they name are in that repository.
 
 Load only a module you trust. It sees the whole subscribed feed, including
 transactions executed as leader before the block is public, and can reach
-whatever the runner's user can. The runner refuses to run as root.
+whatever the runner's user can. In stage 2 it signs with the
+dedicated wallet and can spend what that wallet holds. Never give it a
+validator or vote key. The runner refuses to run as root.
 
 ## License
 
