@@ -129,6 +129,7 @@ that the terms are provided separately.
 | --- | --- |
 | [INSTALL.md](INSTALL.md) | the short installation with the Retsina MEV module |
 | [OPTIONS.md](OPTIONS.md) | the full guide, with all settings, updates and rollback |
+| [Module configuration](https://github.com/RetsinaSoftware/retsina-mev-module/blob/main/CONFIGURATION.md) | the settings of the Retsina MEV module, with examples |
 | [docs/mev/OPERATOR.md](docs/mev/OPERATOR.md) | running the runner, with all options |
 | [docs/mev/METRICS.md](docs/mev/METRICS.md) | metrics, log lines and budgets |
 | [docs/mev/module-abi.md](docs/mev/module-abi.md) | the C ABI of a module (normative) |

@@ -55,6 +55,9 @@ and Harmonic searcher access to help limit fees on failed trades. Both are
 optional. The module also contacts Jito over HTTPS when both are off. See
 [Off-window bundles](OPTIONS.md#off-window-bundles).
 
+The supported module settings, with examples, are in
+[Module configuration](https://github.com/RetsinaSoftware/retsina-mev-module/blob/main/CONFIGURATION.md).
+
 - **First install** — Follow [rino-jito](https://github.com/RetsinaSoftware/rino-jito/blob/main/INSTALL.md) or [rino-agave](https://github.com/RetsinaSoftware/rino-agave/blob/main/INSTALL.md). Run [One command](#one-command) when prompted, then return to your fork's guide.
 - **Already installed** — Go to [step 3](#3-verify-validator). Do not rerun the installer.
 - **Module `v1.0.1` already installed** — It can be the first build, which was replaced under the same file name. The [notice](https://github.com/RetsinaSoftware/retsina-mev-module#replacement-of-module-v101) shows how to tell the two apart.

@@ -66,6 +66,7 @@ there.
 | `MEV_SOCKET`, `MEV_MODULE`, `MEV_MODULE_SHA256`, `MEV_CONFIG`, `MEV_RPC` | `/etc/mev-runner/mev-runner.env` | [section 7](#7-settings) |
 | `MEV_RUNNER_ARGS`, for example `--cpu` | `/etc/mev-runner/mev-runner.env` | [Runner options](docs/mev/OPERATOR.md#runner-options) |
 | Module configuration | `/etc/mev-runner/arb.json` | [section 7](#7-settings) |
+| Trading, fee and CPU fields of the module, with examples | `/etc/mev-runner/arb.json` | [Module configuration](https://github.com/RetsinaSoftware/retsina-mev-module/blob/main/CONFIGURATION.md) |
 | `After=`, `AllowedCPUs=`, `MemoryMax=`, `InaccessiblePaths=` | `/etc/systemd/system/mev-runner.service` | [section 8](#8-service-unit), [Run it as a service](docs/mev/OPERATOR.md#run-it-as-a-service) |
 | Session status and detach | the validator | [Status and detach](docs/mev/OPERATOR.md#status-and-detach) |
 
