@@ -817,9 +817,10 @@ the only one that asks for a key file.
 
 The directory `mev-runner/` is open source under the license in
 `mev-runner/LICENSE`. The module in `module/` is proprietary and is
-distributed as a binary only. That license does not cover it. Its terms of use
-are provided separately by its publisher, and nothing in this archive grants a
-license for it.
+distributed as a binary only. That license does not cover it. You may download,
+run and redistribute the module free of charge, as long as you do not change
+it. These terms apply to every released version, also where an older file says
+that the terms are provided separately.
 
 ## Before you start
 

@@ -386,6 +386,17 @@ changes only the runner, with no installer run and no validator restart.
 no-send settings before you set it up with
 [Stage 2, active execution](OPTIONS.md#stage-2-active-execution).
 
+### Disclaimer
+
+mev-runner and the Retsina MEV module are free to download and use. The module
+takes a share of trading profit, 5% by default.
+
+**You trade at your own risk.** Live trading can lose money, up to everything
+in the trading wallet. The software is provided "as is", without warranty of
+any kind. To the extent the law allows, Retsina Software is not liable for any
+loss or damage from its use, including trading losses, lost deposits, fees,
+missed profit and validator downtime. Nothing here is financial advice.
+
 ### First-time setup check
 
 On a first setup, test sending over the network before leader slot injection.

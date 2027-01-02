@@ -39,6 +39,17 @@ version of its own and works with both forks. See the
 | Rust toolchain | `1.99.1`, pinned in `rust-toolchain.toml` |
 | Supported target | 64-bit little-endian Linux with glibc |
 
+## Disclaimer
+
+mev-runner and the Retsina MEV module are free to download and use. The module
+takes a share of trading profit, 5% by default.
+
+**You trade at your own risk.** Live trading can lose money, up to everything
+in the trading wallet. The software is provided "as is", without warranty of
+any kind. To the extent the law allows, Retsina Software is not liable for any
+loss or damage from its use, including trading losses, lost deposits, fees,
+missed profit and validator downtime. Nothing here is financial advice.
+
 ## Compatibility
 
 - `rino-jito` [`v4.5.1`](https://github.com/RetsinaSoftware/rino-jito/tree/v4.5.1)
@@ -72,9 +83,10 @@ loads any module that implements the ABI in
 [docs/mev/module-abi.md](docs/mev/module-abi.md).
 
 The Retsina MEV module is a proprietary binary with a version of its own. The
-Apache-2.0 license of this repository does not cover it. Its terms of use are
-provided separately by its publisher, and nothing here grants a license for
-it.
+Apache-2.0 license of this repository does not cover it. You may download, run
+and redistribute the module free of charge, as long as you do not change it.
+These terms apply to every released version, also where an older file says
+that the terms are provided separately.
 
 - **Where it is.** It is released as
   [retsina-mev-module `v1.0.1`](https://github.com/RetsinaSoftware/retsina-mev-module/releases/tag/v1.0.1).
