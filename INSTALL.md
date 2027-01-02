@@ -19,7 +19,7 @@ Reuse the validator's build tools if installed here. The installer checks
 | --- | --- |
 | Validator | Loaded systemd unit with a non-root `User=`. The validator can still be stopped. |
 | Protected directories | Real paths to the ledger and all validator key directories, including those used after promotion. The runner cannot access them. |
-| Resources | CPUs reserved for the runner and 24 GiB of memory free beside the validator, for the [memory limit](#memory-and-planned-restart) |
+| Resources | CPUs reserved for the runner and 24 GiB of memory free beside the validator, for the [memory limit](#memory-limit-and-automatic-restart) |
 | Feed only | No wallet, no address and no key. The installer asks for none. |
 | Live trading only | A dedicated wallet with normal SOL for fees, tips and account rent and with wrapped SOL (WSOL) or USDC for trades, as a Solana JSON keypair file at `/etc/mev-runner/keys/wallet.json`. The module signs with it and takes its address from it. No address is set anywhere. |
 
@@ -38,6 +38,7 @@ optional. The module also contacts Jito over HTTPS when both are off. See
 
 - **First install** — Follow [rino-jito](https://github.com/RetsinaSoftware/rino-jito/blob/main/INSTALL.md) or [rino-agave](https://github.com/RetsinaSoftware/rino-agave/blob/main/INSTALL.md). Run [One command](#one-command) when prompted, then return to your fork's guide.
 - **Already installed** — Go to [step 3](#3-verify-validator). Do not rerun the installer.
+- **Module `v1.0.1` already installed** — It can be the first build, which was replaced under the same file name. The [notice](https://github.com/RetsinaSoftware/retsina-mev-module#replacement-of-module-v101) shows how to tell the two apart.
 
 For module `v1.0.0`, use `INSTALL.md` from its original archive.
 To update it to `v1.0.1`, follow
@@ -120,7 +121,7 @@ error and correct it before you go on.
 ```bash
 PKG=mev-runner-v1.0.0-with-module-v1.0.1-x86_64-linux-gnu &&
     curl -fLO "https://github.com/RetsinaSoftware/mev-runner/releases/download/v1.0.0/$PKG.tar.gz" &&
-    echo "500476f9ddcf5dfaad88f4d04b8c4ef443bd6e9da9ffd44ddae183b4dbc750db  $PKG.tar.gz" | sha256sum --check --strict &&
+    echo "a9138fe0718bd7c823b5fcbbf4ceb5a23e8e4a46e7dad2010d079d911da0d15d  $PKG.tar.gz" | sha256sum --check --strict &&
     tar -xzf "$PKG.tar.gz" &&
     (cd "$PKG/module" && sha256sum --check --strict SHA256SUMS) &&
     read -r MODULE_SHA256 MODULE < "$PKG/module/SHA256SUMS" &&
@@ -298,7 +299,7 @@ sudoedit /etc/systemd/system/mev-runner.service
 | settings | `MEV_RUNNER_ARGS=--cpu 2` | one CPU of `AllowedCPUs=` |
 | unit | `After=` | your validator's unit |
 | unit | `AllowedCPUs=` | CPUs the validator does not use |
-| unit | `MemoryMax=` | `24G`, as shipped. The host needs that much free beside the validator. See [Memory and planned restart](#memory-and-planned-restart) |
+| unit | `MemoryMax=` | `24G`, as shipped. See [Memory limit and automatic restart](#memory-limit-and-automatic-restart) |
 | unit | `InaccessiblePaths=` | the real path of the ledger and of every directory with a validator key, one line each |
 
 The settings file takes no address and no key. A missing path in
@@ -340,23 +341,15 @@ RUN_ID="$(systemctl show mev-runner --value -p InvocationID)" && [ -n "$RUN_ID" 
   names no key file.
 - The startup line has `live_send=false` and `host_inject_enabled=true`.
 
-### Memory and planned restart
+<a id="memory-and-planned-restart"></a>
 
-The module `v1.0.1` has no limit on its memory. It remembers every pool it
-has seen. Measured on mainnet, the runner used 8.3 GiB after 23.5 hours and
-then 2.0 to 2.5 GiB more a day. So keep `MemoryMax=24G` and restart the
-runner every 3 days. A later version will have a fixed limit.
+### Memory limit and automatic restart
 
-In stage 2 restart outside your own leader slots.
-[Memory and planned restart](OPTIONS.md#memory-and-planned-restart) has the
-command that shows them.
-
-```bash
-sudo systemctl try-restart mev-runner
-```
-
-The validator keeps running. After every start the module needs about 15
-minutes before it can trade.
+The default limit of the runner is `MemoryMax=24G`. If the kernel stops the
+runner at that limit, systemd starts it again after 5 seconds. This does not
+restart the validator. The module can take about 15 minutes before it trades
+again. For details see
+[OPTIONS.md](OPTIONS.md#memory-limit-and-automatic-restart).
 
 **Stage 1 is complete here, and you can stop.**
 
@@ -379,10 +372,31 @@ On a first setup, test sending over the network before leader slot injection.
 This is a check, not a source of income. In our experience these sends earn
 very little, and they can also lose money.
 
-**Profit share.** The module pays 5% of the profit of each successful trade,
-at most 0.05 SOL per transaction, to Retsina Software. This is built in and
-cannot be turned off. This share applies to all versions of the Retsina MEV
-module.
+**Profit share.** The module pays 5% of the profit of each successful trade to
+Retsina Software. There is no upper limit. This is built in and cannot be
+turned off. This applies to the replacement build of the module `v1.0.1`. The
+module `v1.0.0` and the first build of `v1.0.1` also pay 5% by default, with a
+cap on the amount.
+
+5% is the default and the minimum rate. `profit_tip_bps` in `arb.json` can
+raise it, from `500` (5%) to `5000` (50%). The amount has no upper limit.
+
+The on-chain program measures net profit after fees and tips. For a trade that
+starts and ends in the same token, it uses the balance gain. For different
+tokens, it deducts the input value in the final token. It counts USDC, USDT
+and USD1 as $1 each and uses the module's SOL/USD price for SOL conversions,
+including SOL costs. Trades between SOL and dollar coins are off by default.
+
+The startup log shows the rate once. With the default settings it reads
+
+```text
+arb profit share to Retsina Software: 5% of the profit of each successful trade, no upper limit
+```
+
+This startup message identifies the replacement. If it is missing, check the
+file's SHA-256. Always verify downloads by SHA-256. Reloading `arb.json` can
+change the rate without repeating this message. The next start shows the new
+rate. An old cap setting is ignored, with one warning at the start.
 
 **Fund the wallet.** Keep normal SOL in it for fees, tips and account rent.
 Trades need wrapped SOL (WSOL) or USDC in the wallet's own associated token

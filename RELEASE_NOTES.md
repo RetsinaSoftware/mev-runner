@@ -3,6 +3,13 @@
 The standalone source of `mev-runner`, under a version of its own. The crates
 `mev-runner` and `mev-api` have the version `1.0.0`.
 
+> **The module `v1.0.1` was replaced.** The module and its first-install
+> archive, first published on 1 January 2027, 21:01 MST (2 January 2027,
+> 04:01 UTC), were replaced under the same names. The replacement has no upper
+> limit on the profit share. Installed copies do not update by themselves. The
+> [notice](https://github.com/RetsinaSoftware/retsina-mev-module#replacement-of-module-v101)
+> has the SHA-256 of both builds and the place of the first files.
+
 | | |
 | --- | --- |
 | Source taken from | [rino-jito](https://github.com/RetsinaSoftware/rino-jito/tree/v4.5.2) `v4.5.2` |
@@ -73,15 +80,31 @@ See [README.md](README.md#module).
 
 ### Module v1.0.1
 
-**Profit share.** The module pays 5% of the profit of each successful trade,
-at most 0.05 SOL per transaction, to Retsina Software. This is built in and
-cannot be turned off. This share applies to all versions of the Retsina MEV
-module.
+**Profit share.** The module pays 5% of the profit of each successful trade to
+Retsina Software. There is no upper limit. This is built in and cannot be
+turned off. This applies to the replacement build of the module `v1.0.1`. The
+module `v1.0.0` and the first build of `v1.0.1` also pay 5% by default, with a
+cap on the amount.
 
-**Memory.** The module `v1.0.1` has no limit on its memory. Keep 24 GiB free
-for it beside the validator and restart the runner every 3 days, as in
-[Memory and planned restart](INSTALL.md#memory-and-planned-restart).
-A later version will have a fixed limit.
+5% is the default and the minimum rate. `profit_tip_bps` in `arb.json` can
+raise it, from `500` (5%) to `5000` (50%). The amount has no upper limit.
+
+The on-chain program measures net profit after fees and tips. For a trade that
+starts and ends in the same token, it uses the balance gain. For different
+tokens, it deducts the input value in the final token. It counts USDC, USDT
+and USD1 as $1 each and uses the module's SOL/USD price for SOL conversions,
+including SOL costs. Trades between SOL and dollar coins are off by default.
+
+The startup log shows the rate once. With the default settings it reads
+
+```text
+arb profit share to Retsina Software: 5% of the profit of each successful trade, no upper limit
+```
+
+This startup message identifies the replacement. If it is missing, check the
+file's SHA-256. Always verify downloads by SHA-256. Reloading `arb.json` can
+change the rate without repeating this message. The next start shows the new
+rate. An old cap setting is ignored, with one warning at the start.
 
 Before leader slot injection, follow the
 [First-time setup check](INSTALL.md#first-time-setup-check). It covers the

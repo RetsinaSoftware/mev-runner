@@ -6,6 +6,13 @@ passes its records to one module, a shared library. It is optional, has a
 version of its own and works with both forks. See the
 [Rino overview](https://github.com/RetsinaSoftware).
 
+> **The module `v1.0.1` was replaced.** The module and its first-install
+> archive, first published on 1 January 2027, 21:01 MST (2 January 2027,
+> 04:01 UTC), were replaced under the same names. The replacement has no upper
+> limit on the profit share. Installed copies do not update by themselves. The
+> [notice](https://github.com/RetsinaSoftware/retsina-mev-module#replacement-of-module-v101)
+> has the SHA-256 of both builds and the place of the first files.
+
 > **Install with the Retsina MEV module.** Start in the install guide of
 > your fork. On a host whose validator runs as a systemd service under a
 > non-root `User=`, one
@@ -86,17 +93,20 @@ it.
   [First-time setup check](INSTALL.md#first-time-setup-check).
 - **How it is updated.** For a later compatible module, verify its SHA-256,
   install it under a new versioned filename, change `MEV_MODULE` and
-  `MEV_MODULE_SHA256` together and restart only the runner. Never overwrite a
-  module file in place. See
+  `MEV_MODULE_SHA256` together and restart only the runner. A replacement of
+  the same version comes under the same name, so rename it after the check.
+  Never overwrite a module file in place. See
   [Update the module](OPTIONS.md#12-update-the-module).
 - **What it does.** It looks for arbitrage after swaps while the validator
   leads a slot. For a single triggering transaction it selects at most one
   route to build. Inclusion, the position in the block and a profit are not
   guaranteed.
 - **Profit share.** The module pays 5% of the profit of each successful
-  trade, at most 0.05 SOL per transaction, to Retsina Software. This is built
-  in and cannot be turned off. This share applies to all versions of the
-  Retsina MEV module.
+  trade to Retsina Software. There is no upper limit. This is built in and
+  cannot be turned off. This applies to the replacement build of the module
+  `v1.0.1`. The module `v1.0.0` and the first build of `v1.0.1` also pay 5%
+  by default, with a cap on the amount. For the rate and the
+  calculation, see [Stage 2](OPTIONS.md#stage-2-active-execution).
 
 ## Documentation
 

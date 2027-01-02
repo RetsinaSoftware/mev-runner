@@ -24,13 +24,13 @@ from types import SimpleNamespace
 
 PKG = "mev-runner-v1.0.0-with-module-v1.0.1-x86_64-linux-gnu"
 URL = "https://github.com/RetsinaSoftware/mev-runner/releases/download/v1.0.0/" + PKG + ".tar.gz"
-ARCHIVE_SHA256 = "500476f9ddcf5dfaad88f4d04b8c4ef443bd6e9da9ffd44ddae183b4dbc750db"
+ARCHIVE_SHA256 = "a9138fe0718bd7c823b5fcbbf4ceb5a23e8e4a46e7dad2010d079d911da0d15d"
 MODULE = "libretsina_mev_module-v1.0.1-x86_64-linux-gnu.so"
-MODULE_SHA256 = "4e7ee24056ae4bfdaf145e22fff878893ebfc54d15785566d262eb089952f85b"
+MODULE_SHA256 = "ac5b38c090097003c327632466aae4c0171481c848e576745251aef118b8ba88"
 TEMPLATE_SHA256 = {
     "config/arb.json": "3af6db08e23657ea0161d026d163b4f8cadcf367a1799aa0c4adbeb945821661",
     "config/mev-runner.env": "0c07a970df8619422d6b83871f7f9ec1458393c5c0ecfdec576b296df2a22ca6",
-    "systemd/mev-runner.service": "27aa701ac211b1b7d06cb8d84caf2b3f9909c738b453c24f31705bd067176d61",
+    "systemd/mev-runner.service": "6ebe966644271c54dc391801eff09610adf9f9611ebc4f511875e108ecd0c494",
 }
 
 RUNNER, FEED_GROUP = "mev-runner", "mevfeed"
@@ -48,8 +48,7 @@ MUST_NOT_EXIST = ("/opt/mev", ETC, TMPFILES, SOCKET_DIR, "/run/mev-runner", "/va
 START = ("systemctl", "enable", "--now", "mev-runner.service")
 # The runner and the module pin a thread only to a logical CPU from 0 to this.
 PIN_MAX = 1023
-# The module v1.0.1 has no memory limit of its own. MemoryMax= in GiB, for a restart every 3 days
-# and the lowest advised one, for a restart every day.
+# MemoryMax= of the runner in GiB, the default and the lowest advised one.
 MEMORY_GIB, MEMORY_MIN_GIB = 24, 12
 CPU_KEYS = ("engine_cpu_core", "scan_replica_cpu_core")
 # Optional limits of the validator. They are printed apart from the two required options.
@@ -267,12 +266,10 @@ def memory_warning(gib, total_gib):
     if gib >= MEMORY_GIB:
         return ""
     small = f"This host has only {total_gib} GiB, too little for it beside a validator. " if total_gib <= MEMORY_GIB else ""
-    advice = (f"Do not run it with less than {MEMORY_MIN_GIB} GiB." if gib < MEMORY_MIN_GIB else
-              "Restart it more often than every 3 days.")
-    return (f"Warning. {gib} GiB is less than the recommended {MEMORY_GIB} GiB. {small}The module v1.0.1 has no\n"
-            "memory limit of its own. On mainnet it used 8.3 GiB after 23.5 hours and then 2.0 to 2.5 GiB\n"
-            "more a day. At the limit the kernel kills the runner, also in your own leader slots.\n"
-            f"{advice} See Memory and planned restart in OPTIONS.md.")
+    advice = f"Do not run it with less than {MEMORY_MIN_GIB} GiB. " if gib < MEMORY_MIN_GIB else ""
+    return (f"Warning. {gib} GiB is less than the recommended {MEMORY_GIB} GiB. {small}The kernel may stop\n"
+            "the runner at this limit more often, also in your own leader slots. systemd then starts it\n"
+            f"again after 5 seconds. {advice}See Memory limit and automatic restart in OPTIONS.md.")
 
 
 def parse_path(text):

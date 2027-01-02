@@ -47,7 +47,7 @@ there.
 | Settings file and `arb.json` | [7](#7-settings) |
 | Service unit, sandbox, SELinux | [8](#8-service-unit) |
 | Start, verify, monitoring, troubleshooting | [9](#9-start-and-verify), [10](#10-monitoring), [11](#11-troubleshooting) |
-| Memory limit, restart every 3 days | [Memory and planned restart](#memory-and-planned-restart) |
+| Memory limit, automatic restart, restart by hand | [Memory limit and automatic restart](#memory-limit-and-automatic-restart) |
 | Module update and rollback | [12](#12-update-the-module), [13](#13-roll-back-the-module) |
 | Runner update and rollback, back out | [14](#14-update-or-roll-back-the-runner), [15](#15-back-out) |
 
@@ -132,9 +132,33 @@ restarted.
   [fees](https://solana.com/docs/core/fees), a trade can lose funds, and
   inclusion and a profit are not guaranteed.
 - **Profit share.** The module pays 5% of the profit of each successful
-  trade, at most 0.05 SOL per transaction, to Retsina Software. This is built
-  in and cannot be turned off. This share applies to all versions of the
-  Retsina MEV module.
+  trade to Retsina Software. There is no upper limit. This is built in and
+  cannot be turned off. This applies to the replacement build of the module
+  `v1.0.1`. The module `v1.0.0` and the first build of `v1.0.1` also pay 5%
+  by default, with a cap on the amount. The setting
+  `profit_tip_max_lamports` has no effect in the replacement and logs one
+  warning at the start.
+
+  5% is the default and the minimum rate. `profit_tip_bps` in `arb.json` can
+  raise it, from `500` (5%) to `5000` (50%). The amount has no upper limit.
+
+  The on-chain program measures net profit after fees and tips. For a trade
+  that starts and ends in the same token, it uses the balance gain. For
+  different tokens, it deducts the input value in the final token. It counts
+  USDC, USDT and USD1 as $1 each and uses the module's SOL/USD price for SOL
+  conversions, including SOL costs. Routes between SOL and dollar coins are
+  off by default, with `cross_base_sol_usd_enabled` as `false`.
+
+  The startup log shows the rate once. With the default settings it reads
+
+  ```text
+  arb profit share to Retsina Software: 5% of the profit of each successful trade, no upper limit
+  ```
+
+  This startup message identifies the replacement. If it is missing, check the
+  file's SHA-256. Always verify downloads by SHA-256. Reloading `arb.json` can
+  change the rate without repeating this message. The next start shows the new
+  rate.
 - **You supply** a dedicated wallet that you fund yourself with normal SOL
   for fees, tips and account rent and with wrapped SOL (WSOL) or USDC for
   trades, as a keypair file apart from every validator key, your decision on
@@ -778,9 +802,9 @@ license for it.
   restarted again.
 - **Size it for your host.** The CPU list of the service unit is an
   illustration, not a sizing. Tailor it to your host and measure it under
-  your own load. The runner needs 24 GiB of memory free beside the validator
-  and a planned restart every 3 days, as in
-  [Memory and planned restart](#memory-and-planned-restart).
+  your own load. The runner needs 24 GiB of memory free beside the
+  validator, as in
+  [Memory limit and automatic restart](#memory-limit-and-automatic-restart).
 - **Never print a key.** No command here prints the content of a key file,
   and none should be added. With active execution the module itself reads
   the wallet file to sign.
@@ -1241,7 +1265,7 @@ runner and the module.
 | --- | --- |
 | `After=` | the name of your validator's unit |
 | `AllowedCPUs=` | CPUs the validator does not use. `--cpu` in the settings file must name one of them. The shipped list is an illustration, not a sizing |
-| `MemoryMax=` | `24G` for the module `v1.0.1`, as shipped. The host needs that much memory free beside the validator. See [Memory and planned restart](#memory-and-planned-restart) |
+| `MemoryMax=` | `24G` for the module `v1.0.1`, as shipped. The host needs that much memory free beside the validator. See [Memory limit and automatic restart](#memory-limit-and-automatic-restart) |
 | `InaccessiblePaths=` | the real path of the ledger, and of every directory that holds a validator key. Add one line for each |
 
 What the unit does to the runner's view of the host.
@@ -1333,46 +1357,36 @@ and all runner options, exit codes and detach reasons in
 [OPERATOR.md](https://github.com/RetsinaSoftware/mev-runner/blob/v1.0.0/docs/mev/OPERATOR.md). Both
 are in `mev-runner/docs/mev/` of this archive.
 
-### Memory and planned restart
+<a id="memory-and-planned-restart"></a>
 
-The module `v1.0.1` has no limit on its memory. It remembers every pool it
-has seen, and new pools appear all the time. Measured on mainnet, the runner
-used 8.3 GiB after 23.5 hours and then 2.0 to 2.5 GiB more a day. A later
-version will have a fixed limit.
+### Memory limit and automatic restart
 
-- **Set `MemoryMax=24G`.** The host needs that much memory free beside the
-  validator. At the limit the kernel kills the runner, at any moment, and the
-  unit starts it again. With `8G` that is about once a day. `24G` leaves room
-  for a planned restart that comes a day or two late.
-- **Restart the runner every 3 days.** That empties its memory. In stage 2
-  first pick the time, as described below.
-- **With less memory free,** set a lower limit and restart more often, with
-  `16G` every 2 days and with `12G` every day. Do not run the module
-  `v1.0.1` with less than `12G`.
+The shipped unit sets `MemoryMax=24G`. Keep that much memory free beside the
+validator. If the kernel stops the runner at that limit, systemd starts it
+again after 5 seconds. This does not restart the validator. No scheduled
+restart is needed.
+
+The kernel can stop the runner at any moment, also in your own leader slots.
+With a lower limit this can happen more often. Do not run the module `v1.0.1`
+with less than `12G`.
 
 This shows the last start and the memory in use, in bytes. It also counts file
-cache, such as that of the event log, which the kernel frees before it kills
-the runner.
+cache, such as that of the event log, which the kernel can free before it
+stops the runner.
 
 ```bash
 systemctl show mev-runner -p ActiveEnterTimestamp -p MemoryCurrent
 ```
 
-This restarts the runner, and only if it is running.
+What every start of the runner does, automatic or by hand.
 
-```bash
-sudo systemctl try-restart mev-runner
-```
-
-What the restart does.
-
-- The validator keeps running and is not restarted. Only the feed to the
-  runner stops for a moment.
-- The module forgets the pools it has seen and learns them again from the
-  feed as they trade. The settings and the event log stay.
-- The module is ready to trade again about 15 minutes after the start. Until
-  then it sends no trades. This is so after every start. The command
-  below shows whether it is ready.
+- The module learns the pools again from the feed as they trade. The settings
+  and the event log stay.
+- The module can take about 15 minutes before it trades again. Until it is
+  ready it sends no trades. The command below shows whether it is ready.
+- With active execution the drop-in stays in force, so sending resumes by
+  itself. The loss count of [Module limits](#module-limits) starts again at
+  zero. A transaction that was already submitted can still land.
 
 ```bash
 RUN_ID="$(systemctl show mev-runner --value -p InvocationID)" && [ -n "$RUN_ID" ] &&
@@ -1384,14 +1398,19 @@ RUN_ID="$(systemctl show mev-runner --value -p InvocationID)" && [ -n "$RUN_ID" 
 is printed, the module did not run in the last two minutes or started less
 than a minute ago. Two warnings about a timeout after 15 minutes are normal.
 
-With active execution the drop-in stays in force, so sending resumes by
-itself. The loss count of [Module limits](#module-limits) starts again at
-zero. A transaction that was already submitted can still land.
+**Restart by hand.** This is optional, for example for maintenance. The
+command restarts the runner only if it is running. A stopped runner stays
+stopped, and the validator is not restarted.
 
-**Pick the time.** In stage 1 any time is fine. In stage 2 restart outside
-your own leader slots, with at least 20 minutes until the next one. This
-command only reads from the validator's own RPC and shows when such a gap
-starts and how long it is. It takes half a minute, to measure the slot time.
+```bash
+sudo systemctl try-restart mev-runner
+```
+
+**Pick the time of a restart by hand.** In stage 1 any time is fine. In stage
+2 restart outside your own leader slots, with at least 20 minutes until the
+next one. This command only reads from the validator's own RPC and shows when
+such a gap starts and how long it is. It takes half a minute, to measure the
+slot time.
 
 ```bash
 python3 - <<'EOF'
@@ -1456,7 +1475,7 @@ EOF
 | Runner exit 64 | `MEV_MODULE_SHA256` is empty, or `--cpu` names a CPU outside `AllowedCPUs=` |
 | `status=226/NAMESPACE` | An `InaccessiblePaths=` line names a path that does not exist |
 | `status=203/EXEC` | `/opt/mev/bin/mev-runner` is missing or not executable. With SELinux, run the `restorecon` command of section 8 and look at `sudo ausearch -m avc -ts recent` |
-| `Result: oom-kill` | The runner reached `MemoryMax=`, or the host ran out of memory. The limit is below `24G`, or the last restart is too long ago. See [Memory and planned restart](#memory-and-planned-restart) |
+| `Result: oom-kill` | The kernel stopped the runner at `MemoryMax=`, or the host ran out of memory. Check that the limit is `24G` and that the host has that much free beside the validator. See [Memory limit and automatic restart](#memory-limit-and-automatic-restart) |
 | Module logs `validator account limit appears to be 65536 bytes` | An account holds more data than the validator copies into the feed. See [Larger accounts](#larger-accounts) |
 | Module logs `ignoring cpu core` with `outside process allowed CPU affinity mask` | A CPU field of `arb.json` names a CPU outside `AllowedCPUs=`. See [Module CPUs](#module-cpus) |
 | Attached, then detached after a while | The validator's log names the reason. See "Detach reasons" in OPERATOR.md |
@@ -1475,12 +1494,34 @@ Before an update from the module `v1.0.0` to `v1.0.1`, raise the memory limit.
 The unit keeps the limit it was installed with, `8G` as shipped with `v1.0.0`.
 Set `MemoryMax=24G` with `sudoedit /etc/systemd/system/mev-runner.service` and
 run `sudo systemctl daemon-reload`. The restart below puts it in force. See
-[Memory and planned restart](#memory-and-planned-restart).
+[Memory limit and automatic restart](#memory-limit-and-automatic-restart).
 
 The unit of `v1.0.0` also passes `--set wallet=${MEV_WALLET}`. Leave it as it is, because a return to `v1.0.0` needs it. The module `v1.0.1` warns at its start that this setting is deprecated, and feed only ignores it. With active execution the address must be that of your wallet file, or the module does not start.
 
-Put the new file into an empty directory and work there. Set `NEW` to its
-file name and `NEW_SHA256` to the published digest. Both must be set by you.
+**Replacement of `v1.0.1`.** The module `v1.0.1` was replaced under the same
+file name. An installed copy does not update by itself. Check the SHA-256 of a
+file to identify it. The
+[notice](https://github.com/RetsinaSoftware/retsina-mev-module#replacement-of-module-v101)
+has the digests of both builds. If the first build is installed, give the new
+file a name of its own.
+
+1. Download the new module and its `SHA256SUMS` into an empty directory. Run
+   `sha256sum --check --strict SHA256SUMS` there while the file still has its
+   original name.
+2. Rename the checked file to a name that is not in `/opt/mev/lib` yet, such as
+   `libretsina_mev_module-v1.0.1-replacement-x86_64-linux-gnu.so`.
+3. Below, set `NEW` to that name and `NEW_SHA256` to the digest of the
+   replacement in the notice. The first build stays in `/opt/mev/lib` for a
+   rollback.
+
+After the restart, a profit share line with `no upper limit` in the journal
+shows that the replacement is running. See
+[Stage 2](#stage-2-active-execution).
+
+For any other version, put the new file into an empty directory. Set `NEW` to
+its file name and `NEW_SHA256` to the published digest.
+
+Run the commands in the directory of the new file. You must set both values.
 The commands need bash. They stop if either value is missing, if `NEW` is not
 a plain module file name of letters, digits, `_`, `.` and `-` that ends in
 `.so`, if the file is missing or empty or does not have the digest, or if a
@@ -1498,9 +1539,18 @@ MODULE_NAME='^[A-Za-z0-9_][A-Za-z0-9_.-]*\.so$'
     sudo cp -p -- /etc/mev-runner/mev-runner.env "/etc/mev-runner/mev-runner.env.before-$NEW"
 ```
 
-If the commands stop because the file or the backup is already there, an
-earlier attempt got that far. Do not delete anything. Check the installed
-file with the second `sha256sum` line and go on from there.
+If the commands stop because the file or the backup is already there, do not
+delete anything. Check two things.
+
+- The second `sha256sum` line prints `OK` for the installed file.
+- The settings backup exists and names the previous module file with its
+  digest, not the new file. This shows both lines.
+  `sudo grep '^MEV_MODULE' "/etc/mev-runner/mev-runner.env.before-$NEW"`
+
+Go on below only if both are true. Otherwise start over. Rename the checked
+download to another unused name, set `NEW` to it and run the commands again.
+They copy the settings file as the new backup, so it must still name the
+previous module file.
 
 With active execution the drop-in stays in force, so signing and sending
 resume with the new module at its start. Before the edit below, stop the
@@ -1521,8 +1571,9 @@ restart leaves a short gap in the feed. Then run the checks of section 9
 again, and with active execution the checks of
 [Verify stage 2](#verify-stage-2) on the current start.
 
-Keep the previous module file in `/opt/mev/lib`. Each version has its own file
-name, so an update never overwrites a file that a runner has loaded.
+Keep the previous module file in `/opt/mev/lib`. Each build needs a file name
+of its own there, also a replacement of the same version, so that an update
+never overwrites a file that a runner has loaded.
 
 ## 13. Roll back the module
 
