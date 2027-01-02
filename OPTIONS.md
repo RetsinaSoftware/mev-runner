@@ -159,6 +159,9 @@ restarted.
   file's SHA-256. Always verify downloads by SHA-256. Reloading `arb.json` can
   change the rate without repeating this message. The next start shows the new
   rate.
+
+  A deposit can also count as profit. See
+  [Before every deposit](#before-every-deposit).
 - **You supply** a dedicated wallet that you fund yourself with normal SOL
   for fees, tips and account rent and with wrapped SOL (WSOL) or USDC for
   trades, as a keypair file apart from every validator key, your decision on
@@ -244,6 +247,45 @@ sudo systemctl disable --now mev-runner
 **Limits.** Review [Module limits](#module-limits) now, before
 the wallet and the drop-in. To help limit fees on failed trades, also see
 [Off-window bundles](#off-window-bundles).
+
+<a id="before-every-deposit"></a>
+
+**Stop a live runner before every deposit.** This applies to every token, such
+as WSOL, USDC, USDT and USD1, to normal SOL and to wrapping SOL. Run
+`sudo systemctl stop mev-runner`. Stopping cannot recall submitted
+transactions. They can still land for up to 150 blocks, so note the block
+height after the stop.
+
+```bash
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"getBlockHeight","params":[{"commitment":"processed"}]}' http://127.0.0.1:8899; echo
+```
+
+Repeat this command until its number is at least 200 higher than that.
+
+```bash
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"getBlockHeight","params":[{"commitment":"finalized"}]}' http://127.0.0.1:8899; echo
+```
+
+Only then make the deposit. When the deposit and any wrap or `sync-native` are
+confirmed, run `sudo systemctl start mev-runner`, but only if the runner was
+live before. Every start sets the loss counter back to zero, and the module
+sends no trade for about 15 minutes.
+
+- **A deposit can be sold.** A trade split over several transactions sells all
+  of an intermediate token above the balance recorded when the trade was
+  built. It can swap your entire deposit at a bad price, and you can lose much
+  of its value.
+- **A deposit can count as profit.** What a sold deposit brings in counts as
+  profit of that trade. In rare cases a deposit of the starting token counts
+  too, if it lands in the same slot, between the transactions of a split trade
+  that returns to that token. The profit share, 5% by default, then applies to
+  the deposit too. In the replacement build it has no upper limit.
+- **A deposit can hide a loss.** By default a split trade is checked against
+  the balance of its starting token when the trade was built. A deposit of that
+  token can let a losing trade pass.
+
+Normal SOL is not sold or counted as token profit, but a deposit can lower the
+measured SOL costs and raise the share.
 
 **Wallet.** Use a new Solana keypair that serves only this module, in the
 JSON file format of `solana-keygen`. Never use the validator's identity, its
@@ -365,6 +407,9 @@ tool and a user who can read the keypair file. Set `WALLET_FILE` as under
 The wallet must hold more normal SOL than that, for fees, tips and account
 rent. The value below is an example.
 
+If the runner is live, first follow
+[Before every deposit](#before-every-deposit).
+
 ```bash
 AMOUNT=0.1
 ```
@@ -376,6 +421,10 @@ spl-token wrap --url mainnet-beta --fee-payer "${WALLET_FILE:?}" "${AMOUNT:?}" "
 It moves real SOL into the trading wallet's own associated token account and
 prints the address of that account. The WSOL balance is a little lower than
 the amount, because the account keeps a small part as rent.
+
+Before you add more later, stop a live runner as in
+[Before every deposit](#before-every-deposit). Keep it stopped until both the
+transfer and the sync are confirmed.
 
 The command creates the account and stops with `Account already exists` if
 there is one. To add more later, send normal SOL to the address of that
@@ -1362,7 +1411,8 @@ are in `mev-runner/docs/mev/` of this archive.
 ### Memory limit and automatic restart
 
 The shipped unit sets `MemoryMax=24G`. Keep that much memory free beside the
-validator. If the kernel stops the runner at that limit, systemd starts it
+validator. Memory use can grow over days until it reaches this limit.
+If the kernel stops the runner at that limit, systemd starts it
 again after 5 seconds. This does not restart the validator. No scheduled
 restart is needed.
 

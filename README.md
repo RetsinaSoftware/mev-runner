@@ -108,6 +108,9 @@ it.
   by default, with a cap on the amount. For the rate and the
   calculation, see [Stage 2](OPTIONS.md#stage-2-active-execution).
 
+  [Stop live sending before every deposit](INSTALL.md#before-every-deposit)
+  because a split trade can swap the deposit or count it as profit.
+
 ## Documentation
 
 | Document | For |

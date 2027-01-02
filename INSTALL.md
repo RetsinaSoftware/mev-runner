@@ -5,6 +5,25 @@ download is needed. When you start `mev-runner.service`, the runner loads
 the module automatically under the `mev-runner` account. Stage 1 is feed only.
 It sends no transactions.
 
+**First install.** You can install the runner while another validator is
+running on this host. Keep the primary as the only voter.
+
+- **Run the installer once.** Enter the name of the backup's unit. Protect the
+  ledger and key directories of every validator on this host. The
+  installer creates the `mev-runner` account and restarts no validator. If it
+  offers to start the runner, press Enter to leave it off.
+- **Add the `--mev-*` options only with the Rino binary.** Use the numeric
+  user id that the installer printed. A stock validator does not start with
+  these options.
+- **Restart the backup once.** This loads the Rino binary and the options
+  together. Make sure no other service will use `127.0.0.1:8899` when the
+  backup starts. If the primary runs on this host and uses that port, do not
+  stop or restart it. Give the backup another RPC port and set `MEV_RPC` to
+  it, as in [Settings](OPTIONS.md#7-settings). The commands of this guide then
+  need that port too.
+- **Start the runner last.** Wait until the backup is caught up and
+  [step 3](#3-verify-validator) passes.
+
 ## Before you start
 
 Install and run `mev-runner` **on the same machine as the validator**.
@@ -345,7 +364,8 @@ RUN_ID="$(systemctl show mev-runner --value -p InvocationID)" && [ -n "$RUN_ID" 
 
 ### Memory limit and automatic restart
 
-The default limit of the runner is `MemoryMax=24G`. If the kernel stops the
+The default limit of the runner is `MemoryMax=24G`. Memory use can grow over
+days until it reaches this limit. If the kernel stops the
 runner at that limit, systemd starts it again after 5 seconds. This does not
 restart the validator. The module can take about 15 minutes before it trades
 again. For details see
@@ -378,6 +398,9 @@ turned off. This applies to the replacement build of the module `v1.0.1`. The
 module `v1.0.0` and the first build of `v1.0.1` also pay 5% by default, with a
 cap on the amount.
 
+A deposit can also count as profit. See
+[Before every deposit](#before-every-deposit).
+
 5% is the default and the minimum rate. `profit_tip_bps` in `arb.json` can
 raise it, from `500` (5%) to `5000` (50%). The amount has no upper limit.
 
@@ -397,6 +420,45 @@ This startup message identifies the replacement. If it is missing, check the
 file's SHA-256. Always verify downloads by SHA-256. Reloading `arb.json` can
 change the rate without repeating this message. The next start shows the new
 rate. An old cap setting is ignored, with one warning at the start.
+
+<a id="before-every-deposit"></a>
+
+**Stop a live runner before every deposit.** This applies to every token, such
+as WSOL, USDC, USDT and USD1, to normal SOL and to wrapping SOL. Run
+`sudo systemctl stop mev-runner`. Stopping cannot recall submitted
+transactions. They can still land for up to 150 blocks, so note the block
+height after the stop.
+
+```bash
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"getBlockHeight","params":[{"commitment":"processed"}]}' http://127.0.0.1:8899; echo
+```
+
+Repeat this command until its number is at least 200 higher than that.
+
+```bash
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"getBlockHeight","params":[{"commitment":"finalized"}]}' http://127.0.0.1:8899; echo
+```
+
+Only then make the deposit. When the deposit and any wrap or `sync-native` are
+confirmed, run `sudo systemctl start mev-runner`, but only if the runner was
+live before. Every start sets the loss counter back to zero, and the module
+sends no trade for about 15 minutes.
+
+- **A deposit can be sold.** A trade split over several transactions sells all
+  of an intermediate token above the balance recorded when the trade was
+  built. It can swap your entire deposit at a bad price, and you can lose much
+  of its value.
+- **A deposit can count as profit.** What a sold deposit brings in counts as
+  profit of that trade. In rare cases a deposit of the starting token counts
+  too, if it lands in the same slot, between the transactions of a split trade
+  that returns to that token. The profit share, 5% by default, then applies to
+  the deposit too. In the replacement build it has no upper limit.
+- **A deposit can hide a loss.** By default a split trade is checked against
+  the balance of its starting token when the trade was built. A deposit of that
+  token can let a losing trade pass.
+
+Normal SOL is not sold or counted as token profit, but a deposit can lower the
+measured SOL costs and raise the share.
 
 **Fund the wallet.** Keep normal SOL in it for fees, tips and account rent.
 Trades need wrapped SOL (WSOL) or USDC in the wallet's own associated token
@@ -419,7 +481,7 @@ sudo journalctl -u mev-runner --no-pager | grep 'trading account'
 Look for `is missing and is being created`, then `created, signature` and
 `is ready; trades can start`. If the wallet has the account, the line says
 `is already there; nothing to do`. With `cannot be created`, send normal SOL
-to the wallet. With `is waiting for the RPC`, check `MEV_RPC` and the
+to the wallet as in [Before every deposit](#before-every-deposit). With `is waiting for the RPC`, check `MEV_RPC` and the
 validator. With `FAILED`, fix the cause in the line and restart the runner.
 
 1. **Start without injection.** Use the drop-in of

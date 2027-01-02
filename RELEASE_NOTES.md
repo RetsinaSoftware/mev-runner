@@ -106,6 +106,9 @@ file's SHA-256. Always verify downloads by SHA-256. Reloading `arb.json` can
 change the rate without repeating this message. The next start shows the new
 rate. An old cap setting is ignored, with one warning at the start.
 
+[Stop live sending before every deposit](INSTALL.md#before-every-deposit)
+because a split trade can swap the deposit or count it as profit.
+
 Before leader slot injection, follow the
 [First-time setup check](INSTALL.md#first-time-setup-check). It covers the
 funding of the wallet and a first test of sending over the network.
